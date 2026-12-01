@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
+from steamfolio import markets
 from steamfolio.clock import today_msk
 from steamfolio.currencies import USER_CURRENCIES, Currency
 from steamfolio.db import utcnow
@@ -93,24 +94,33 @@ class Journal:
     def buy(
         self, item: str, account_id: int, currency: Currency, quantity: int, price: int,
         op_date: date | None = None, comment: str = "", fx_rate: Decimal | None = None,
+        market: str = markets.STEAM, deal_currency: Currency | None = None,
     ) -> int:
+        """currency — валюта строки в Steam (в ней предмет оценивается). На стороннем маркете (market) цена —
+        в валюте сделки deal_currency, курс к USD — ЦБ РФ на дату покупки."""
         op_date = op_date or today_msk()
+        market, deal_currency = self._deal(market, deal_currency)
         self._check_trade(item, account_id, currency, quantity, price, op_date)
-        rate, source = self._rate(currency, op_date, fx_rate)
-        return self._add(Op(PENDING_ID, "buy", op_date, utcnow(), item, account_id, currency, quantity, price,
-                            rate, source, comment=comment))
+        op = Op(PENDING_ID, "buy", op_date, utcnow(), item, account_id, currency, quantity, price,
+                comment=comment, market=market, deal_currency=deal_currency)
+        rate, source = self._rate_for(op, fx_rate)
+        return self._add(replace(op, fx_rate=rate, fx_source=source))
 
     def sell(
         self, lot_id: int, quantity: int, price: int,
         op_date: date | None = None, comment: str = "", fx_rate: Decimal | None = None,
+        market: str = markets.STEAM, deal_currency: Currency | None = None,
     ) -> int:
-        """Продажа из строки (покупки) lot_id. price — чистая цена за штуку после комиссии, в валюте строки."""
+        """Продажа из строки (покупки) lot_id. price — чистая цена за штуку после комиссии: в Steam — в валюте
+        строки, на стороннем маркете (market) — в валюте сделки deal_currency."""
         lot = self._lot(lot_id)
         op_date = op_date or today_msk()
+        market, deal_currency = self._deal(market, deal_currency)
         self._check_trade(lot.market_hash_name, lot.account_id, lot.currency, quantity, price, op_date)
-        rate, source = self._rate(lot.currency, op_date, fx_rate)
-        return self._add(Op(PENDING_ID, "sell", op_date, utcnow(), lot.market_hash_name, lot.account_id, lot.currency,
-                            quantity, price, rate, source, target_id=lot_id, comment=comment))
+        op = Op(PENDING_ID, "sell", op_date, utcnow(), lot.market_hash_name, lot.account_id, lot.currency,
+                quantity, price, target_id=lot_id, comment=comment, market=market, deal_currency=deal_currency)
+        rate, source = self._rate_for(op, fx_rate)
+        return self._add(replace(op, fx_rate=rate, fx_source=source))
 
     def transfer(self, lot_id: int, to_account_id: int, quantity: int, comment: str = "",
                  op_date: date | None = None) -> int:
@@ -141,7 +151,8 @@ class Journal:
         out = Op(PENDING_ID, "transfer", op_date, now, lot.market_hash_name, lot.account_id, lot.currency, quantity,
                  comment=comment, to_account_id=to_account_id, payload={"split": True, "lot": lot_id})
         arrival = Op(PENDING_ID + 1, "buy", lot.op_date, now, lot.market_hash_name, to_account_id, lot.currency,
-                     quantity, lot.price, lot.fx_rate, lot.fx_source, target_id=PENDING_ID, comment=comment)
+                     quantity, lot.price, lot.fx_rate, lot.fx_source, target_id=PENDING_ID, comment=comment,
+                     market=lot.market, deal_currency=lot.deal_currency)
         return self._add_pair(out, arrival)
 
     def remove_position(self, lot_id: int) -> int:
@@ -184,27 +195,37 @@ class Journal:
             raise JournalError(f"Нельзя изменить поля: {', '.join(sorted(unknown))}")
         if target.kind == "sell" and {"market_hash_name", "account_id", "currency"} & set(changes):
             raise JournalError("У продажи предмет, аккаунт и валюта — как у строки, из которой продано")
+        if "currency" in changes:
+            changes["currency"] = Currency(changes["currency"])
+        if "market" in changes or "deal_currency" in changes:
+            changes["market"], changes["deal_currency"] = self._deal(
+                changes.get("market", target.market),
+                changes["deal_currency"] if "deal_currency" in changes else target.deal_currency)
         moves = {k for k in ("market_hash_name", "account_id", "currency")
-                 if k in changes and changes[k] != getattr(target, k) and not (k == "currency" and Currency(changes[k]) == target.currency)}
-        if target.kind == "buy" and moves and any(op.kind == "sell" and op.target_id == op_id for op in self.ops()):
+                 if k in changes and changes[k] != getattr(target, k)}
+        has_sales = target.kind == "buy" and any(op.kind == "sell" and op.target_id == op_id for op in self.ops())
+        if has_sales and moves:
             # Иначе прошлые продажи в «Закрытых позициях» оказались бы с другого аккаунта (в другой валюте, другого предмета).
             raise JournalError(
                 f"Аккаунт и валюту по позиции с ID {target.position_no} редактировать нельзя - данная позиция уже "
                 "частично продана с прежними данными.\n"
                 "Изменение кол-ва закупленного, цены и даты закупки разрешена - произойдёт пересчёт закрытых позиций.")
-        if "currency" in changes:
-            changes["currency"] = Currency(changes["currency"])
+        if has_sales and any(k in changes and changes[k] != getattr(target, k) for k in ("market", "deal_currency")):
+            raise JournalError(
+                f"Маркет покупки по позиции с ID {target.position_no} изменить нельзя - данная позиция уже "
+                "частично продана с прежними данными.")
         if "fx_rate" in changes:
             changes["fx_rate"] = Decimal(changes["fx_rate"])
             changes["fx_source"] = "manual"
         after = replace(target, **changes)
         self._check_trade(after.market_hash_name, after.account_id, after.currency, after.quantity, after.price,
                           after.op_date)
-        # Дата или валюта изменились, а курс не задан вручную — берём курс на новую дату.
-        if "fx_rate" not in changes and after.fx_source != "manual" and (
-            after.op_date != target.op_date or after.currency != target.currency
-        ):
-            rate, source = self._rate(after.currency, after.op_date, None)
+        # Дата или валюта цены изменились, а курс не задан вручную — берём курс на новую дату. Сменилась валюта
+        # цены или маркет — прежний ручной курс тоже не подходит.
+        repriced = after.price_currency != target.price_currency or after.market != target.market
+        if "fx_rate" not in changes and (repriced or (
+                after.fx_source != "manual" and (after.op_date != target.op_date or after.currency != target.currency))):
+            rate, source = self._rate_for(after, None)
             after = replace(after, fx_rate=rate, fx_source=source)
         if target.fields() == after.fields():
             raise JournalError("Ничего не изменилось")
@@ -232,9 +253,11 @@ class Journal:
             for op in changed.values():
                 self.conn.execute(
                     """UPDATE operations SET op_date = ?, market_hash_name = ?, account_id = ?, currency = ?,
-                           quantity = ?, price = ?, fx_rate = ?, fx_source = ?, comment = ? WHERE id = ?""",
+                           quantity = ?, price = ?, fx_rate = ?, fx_source = ?, comment = ?, market = ?,
+                           deal_currency = ? WHERE id = ?""",
                     (op.op_date.isoformat(), op.market_hash_name, op.account_id, int(op.currency), op.quantity,
-                     op.price, str(op.fx_rate) if op.fx_rate is not None else None, op.fx_source, op.comment, op.id),
+                     op.price, str(op.fx_rate) if op.fx_rate is not None else None, op.fx_source, op.comment,
+                     op.market, int(op.deal_currency) if op.deal_currency is not None else None, op.id),
                 )
         return op_id
 
@@ -352,14 +375,15 @@ class Journal:
         return self.conn.execute(
             """INSERT INTO operations (portfolio_id, user_id, kind, op_date, created_at, market_hash_name,
                    account_id, currency, quantity, price, fx_rate, fx_source, order_id, target_id, payload, comment,
-                   to_account_id, position_no)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   to_account_id, position_no, market, deal_currency)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 self.portfolio_id, self.user_id, op.kind, op.op_date.isoformat(), op.created_at,
                 op.market_hash_name, op.account_id, int(op.currency) if op.currency is not None else None,
                 op.quantity, op.price, str(op.fx_rate) if op.fx_rate is not None else None, op.fx_source,
                 op.order_id, op.target_id, json.dumps(op.payload, ensure_ascii=False) if op.payload else None,
-                op.comment, op.to_account_id, op.position_no,
+                op.comment, op.to_account_id, op.position_no, op.market,
+                int(op.deal_currency) if op.deal_currency is not None else None,
             ),
         ).lastrowid
 
@@ -411,6 +435,27 @@ class Journal:
                 raise JournalError("Курс должен быть больше нуля")
             return Decimal(fx_rate), "manual"
         return self.fx.rate(currency, op_date)
+
+    def _rate_for(self, op: Op, fx_rate: Decimal | None) -> tuple[Decimal, str]:
+        """Курс цены записи: в Steam — курс Steam (до его истории — ЦБ), на стороннем маркете — ЦБ РФ."""
+        if fx_rate is not None or not markets.is_external(op.market):
+            return self._rate(op.price_currency, op.op_date, fx_rate)
+        return self.fx.real_rate(op.price_currency, op.op_date)
+
+    @staticmethod
+    def _deal(market: str | None, deal_currency: Currency | int | None) -> tuple[str, Currency | None]:
+        """Маркет и валюта сделки: у Steam валюты сделки нет (цена — в валюте строки)."""
+        market = market or markets.STEAM
+        if market not in markets.MARKETS:
+            raise JournalError(f"Неизвестный маркет «{market}»")
+        if not markets.is_external(market):
+            return market, None
+        if deal_currency is None:
+            raise JournalError("Не указана валюта сделки на маркете")
+        deal_currency = Currency(deal_currency)
+        if deal_currency not in USER_CURRENCIES:
+            raise JournalError("Валюта сделки должна быть одной из валют Steam")
+        return market, deal_currency
 
     def _check_trade(self, item: str | None, account_id: int | None, currency: Currency | None,
                      quantity: int | None, price: int | None, op_date: date) -> None:

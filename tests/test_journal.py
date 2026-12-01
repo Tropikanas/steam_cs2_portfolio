@@ -408,3 +408,67 @@ def test_edit_sale(journal, acc):
     assert journal.ledger().sales[0].profit == 2000
 
 
+
+
+# ---------- сторонние маркеты ----------
+
+def test_market_buy_and_sale_keep_deal_currency_and_cbr_rate(journal, conn, acc):
+    """На маркете цена — в валюте сделки, курс — ЦБ (в FakeFx на 1 больше курса Steam); строка остаётся в рублях Steam."""
+    lot = journal.buy(CASE, acc, RUB, 2, 7000, D("2026-01-10"), market="buff163", deal_currency=CNY)
+    op = journal.op(lot)
+    assert (op.market, op.deal_currency, op.currency, op.price_currency) == ("buff163", CNY, RUB, CNY)
+    assert (op.fx_rate, op.fx_source) == (8, "cbr")
+    sale = journal.sell(lot, 1, 9000, D("2026-02-10"), market="csfloat", deal_currency=USD)
+    s = journal.op(sale)
+    assert (s.market, s.deal_currency, s.currency, s.fx_rate) == ("csfloat", USD, RUB, 1)
+    steam = journal.sell(lot, 1, 80000, D("2026-02-11"))  # остаток продан в Steam — как раньше
+    assert (journal.op(steam).market, journal.op(steam).deal_currency, journal.op(steam).fx_source) == ("steam", None, "steam")
+    stored = conn.execute("SELECT market, deal_currency FROM operations WHERE id = ?", (lot,)).fetchone()
+    assert tuple(stored) == ("buff163", int(CNY))
+
+
+def test_market_validation(journal, acc):
+    with pytest.raises(JournalError, match="Неизвестный маркет"):
+        journal.buy(CASE, acc, RUB, 1, 100, D("2026-01-10"), market="ebay", deal_currency=USD)
+    with pytest.raises(JournalError, match="валюта сделки"):
+        journal.buy(CASE, acc, RUB, 1, 100, D("2026-01-10"), market="skinport")
+    lot = journal.buy(CASE, acc, RUB, 1, 100, D("2026-01-10"), deal_currency=USD)  # у Steam валюты сделки нет
+    assert journal.op(lot).deal_currency is None
+
+
+def test_old_records_are_steam(journal, conn, acc):
+    conn.execute("""INSERT INTO operations (portfolio_id, kind, op_date, created_at, market_hash_name, account_id,
+                        currency, quantity, price, fx_rate, fx_source, position_no)
+                    VALUES (1, 'buy', '2026-01-10', '2026-01-10T00:00:00+00:00', ?, ?, 5, 1, 100, '80', 'steam', 1)""",
+                 (CASE, acc))  # запись, как до доработки: без маркета
+    lot = journal.ops()[-1].id
+    assert journal.op(lot).market == "steam" and journal.op(lot).price_currency == RUB
+
+
+def test_market_of_buy_with_sales_cannot_change(journal, acc):
+    lot = journal.buy(CASE, acc, RUB, 2, 100000, D("2026-01-10"))
+    journal.edit(lot, market="lis_skins", deal_currency=RUB)  # продаж нет — можно
+    op = journal.op(lot)
+    assert (op.market, op.deal_currency, op.fx_rate, op.fx_source) == ("lis_skins", RUB, 81, "cbr")
+    journal.sell(lot, 1, 150000, D("2026-01-20"))
+    with pytest.raises(JournalError, match="Маркет покупки по позиции с ID 1 изменить нельзя"):
+        journal.edit(lot, market="steam")
+    journal.edit(lot, price=110000)  # цена — можно
+
+
+def test_sale_market_can_change_and_back_to_steam(journal, acc):
+    lot = journal.buy(CASE, acc, RUB, 1, 100000, D("2026-01-10"))
+    sale = journal.sell(lot, 1, 150000, D("2026-01-20"))
+    journal.edit(sale, market="dmarket", deal_currency=USD)
+    assert (journal.op(sale).market, journal.op(sale).fx_rate, journal.op(sale).fx_source) == ("dmarket", 1, "usd")
+    journal.edit(sale, market="steam")
+    s = journal.op(sale)
+    assert (s.market, s.deal_currency, s.fx_rate, s.fx_source) == ("steam", None, 80, "steam")
+
+
+def test_market_lot_moves_to_other_account_with_its_market(journal, acc, acc2):
+    lot = journal.buy(CASE, acc, RUB, 3, 5000, D("2026-01-10"), market="youpin898", deal_currency=CNY)
+    journal.sell(lot, 1, 6000, D("2026-01-20"), market="youpin898", deal_currency=CNY)
+    transfer = journal.transfer(lot, acc2, 1)
+    arrival = next(op for op in journal.ops() if op.kind == "buy" and op.target_id == transfer)
+    assert (arrival.market, arrival.deal_currency, arrival.fx_rate) == ("youpin898", CNY, 8)

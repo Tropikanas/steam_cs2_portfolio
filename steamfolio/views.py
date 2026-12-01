@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from steamfolio import catalog
+from steamfolio import catalog, markets
 from steamfolio.collector import STALE_AFTER, latest_rates
 from steamfolio.currencies import NAMES, SYMBOLS, USER_CURRENCIES, Currency
 from steamfolio.journal import Order
@@ -95,7 +95,8 @@ def _joined(comments: list[str]) -> str:
 def _buy_info(op: Op, account_names: dict[int, str]) -> dict[str, Any]:
     return {"op_id": op.id, "kind": op.kind, "date": op.op_date.isoformat(), "quantity": op.quantity,
             "price": _units(op.price), "currency": op.currency.name, "account_id": op.account_id,
-            "account": account_names.get(op.account_id, "?")}
+            "account": account_names.get(op.account_id, "?"), "market": op.market,
+            "deal_currency": op.deal_currency.name if op.deal_currency is not None else None}
 
 
 def portfolio(
@@ -113,10 +114,19 @@ def portfolio(
     account_names = {a["id"]: a["name"] for a in accounts(conn, portfolio_id)}
     positions = ledger.open_positions
     sold_lots = {s.key.lot for s in ledger.sales}
+
+    def deal(p: Position) -> tuple[str, Currency]:
+        """Где куплена строка и в какой валюте её цена покупки."""
+        op = lots.get(p.key.lot)
+        return (op.market, op.price_currency) if op else (markets.STEAM, p.key.currency)
+
     if collapse:
+        # Купленное в Steam и на сторонних маркетах не смешивается; на маркетах — ещё и по валюте сделки.
         groups: dict[tuple, list[Position]] = {}
         for p in positions:
-            groups.setdefault((p.key.market_hash_name, p.key.currency), []).append(p)
+            market, price_currency = deal(p)
+            contour = (None, None) if not markets.is_external(market) else ("external", price_currency)
+            groups.setdefault((p.key.market_hash_name, p.key.currency, *contour), []).append(p)
     else:
         groups = {p.key: [p] for p in positions}
     items = _items(conn, {p.key.market_hash_name for p in positions})
@@ -132,6 +142,9 @@ def portfolio(
         cost_usd = sum((p.cost_usd for p in group), Decimal(0))
         avg = cost / quantity if quantity else None
         price, price_at = prices.latest(name, currency)
+        group_markets = list(dict.fromkeys(deal(p)[0] for p in group))
+        external = markets.is_external(group_markets[0])
+        buy_currency = deal(first)[1]
         row: dict[str, Any] = {
             "item": name,
             "icon": (items.get(name) or {"icon_url": None})["icon_url"],
@@ -146,7 +159,11 @@ def portfolio(
             "price_at": price_at,
             # Цена давно не обновлялась (сбор её пропускал) — на сайте помечается.
             "price_stale": price_at is not None and datetime.fromisoformat(price_at) < now - STALE_AFTER,
-            "pct_avg": _pct(price, avg),
+            # Цена покупки на стороннем маркете — в реальных деньгах, с ценой Steam её не сравнить.
+            "pct_avg": None if external else _pct(price, avg),
+            "market": group_markets[0],
+            "markets": group_markets,
+            "buy_currency": buy_currency.name,
             "accounts": [{"id": p.key.account_id, "name": account_names.get(p.key.account_id, "?"),
                           "quantity": p.quantity, "cost": _units(p.cost)} for p in group],
             "account": ", ".join(dict.fromkeys(account_names.get(p.key.account_id, "?") for p in group)),
@@ -234,6 +251,8 @@ def sales(conn: sqlite3.Connection, ledger: Ledger, portfolio_id: int = 1, ops: 
         name, account_id, currency, lot = s.key
         sale, bought = by_id.get(s.op_id), by_id.get(lot)
         comment = sale.comment if sale else ""
+        buy_market = bought.market if bought else markets.STEAM
+        sale_market = sale.market if sale else markets.STEAM
         rows.append({
             "op_id": s.op_id,
             "item": name,
@@ -257,6 +276,13 @@ def sales(conn: sqlite3.Connection, ledger: Ledger, portfolio_id: int = 1, ops: 
             "lot_id": lot,
             "position_no": bought.position_no if bought else None,
             "comment": comment,
+            "buy_market": buy_market,
+            "sale_market": sale_market,
+            "buy_currency": (bought.price_currency if bought else currency).name,
+            "sale_currency": (sale.price_currency if sale else currency).name,
+            "sale_deal_currency": sale.deal_currency.name if sale and sale.deal_currency is not None else None,
+            # Купленное по позиции раньше этой продажи (для предупреждения «меньше 7 дней» при правке даты).
+            "buy_date": bought.op_date.isoformat() if bought else None,
         })
     rows.sort(key=lambda r: (r["sale_date"], r["op_id"]), reverse=True)
     # Та же «Реализованная прибыль/убыток», что на «Статистике».

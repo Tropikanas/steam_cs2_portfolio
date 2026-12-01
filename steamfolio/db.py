@@ -376,6 +376,13 @@ MIGRATIONS: list[str] = [
     UPDATE items SET type_override = NULL WHERE type_override = 'Ножи и перчатки';
     UPDATE items SET auto_type = 'Сувенирные наборы' WHERE auto_type = 'Прочее' AND market_hash_name LIKE '%Souvenir%Package%';
     """,
+    # 12: сторонние маркеты. market — где куплено (у покупки) или продано (у продажи), всё прежнее — Steam.
+    # deal_currency — валюта сделки на стороннем маркете: в ней цена, fx_rate — её курс к USD (ЦБ РФ).
+    # currency остаётся валютой строки в Steam (в ней предмет оценивается).
+    """
+    ALTER TABLE operations ADD COLUMN market TEXT NOT NULL DEFAULT 'steam';
+    ALTER TABLE operations ADD COLUMN deal_currency INTEGER;
+    """,
 ]
 
 

@@ -620,21 +620,23 @@ const SF = (() => {
   }
 
   // Строка «сумма и эквивалент в USD» + ручной курс.
-  function fxBlock(ctx, { currency, day, amount, extra = () => "" }) {
+  function fxBlock(ctx, { currency, day, amount, extra = () => "", market = () => "steam" }) {
     let last = { key: null, rate: null, source: null, error: null };
     const manual = ctx.el("fx_rate");
     return async () => {
-      const cur = currency(), d = day(), total = amount();
-      const key = cur + "|" + d;
+      const cur = currency(), d = day(), mkt = market();
+      const key = cur + "|" + d + "|" + (mkt === "steam" ? "steam" : "ext");
       if (key !== last.key) {
         last = { key, rate: null, source: null, error: null };
         try {
-          const r = await api("GET", `/api/fx?currency=${cur}&on=${d}`);
+          const r = await api("GET", `/api/fx?currency=${cur}&on=${d}&market=${encodeURIComponent(mkt)}`);
           if (last.key === key) Object.assign(last, r);
         } catch (err) {
           if (last.key === key) last.error = err.message;
         }
+        if (last.key !== key) return;  // пока ждали курс, поля поменяли — покажет более новый вызов
       }
+      const total = amount();  // после ожидания курса — по текущим полям
       const manualRate = parseNum(manual && manual.value);
       const rate = manualRate || last.rate;
       let html = `Сумма: <b>${total == null ? "—" : money(total, cur)}</b>`;
@@ -658,6 +660,44 @@ const SF = (() => {
   }
 
   const fxField = { name: "fx_rate", label: "Курс к USD (единиц валюты за $1), если отличается", required: false, hidden: true, inputmode: "decimal" };
+
+  // ---------- маркеты ----------
+  // Steam или сторонний маркет: значок — буквы на цветной плашке, полное название — в подсказке.
+  const marketInfo = (code) => (meta && meta.markets.find((m) => m.code === (code || "steam"))) || { code, name: code, abbr: "?", color: "#6b7280" };
+  const marketName = (code) => marketInfo(code).name;
+  const marketBadge = (code) => {
+    const m = marketInfo(code);
+    return `<span class="mkt" style="background:${esc(m.color)}" title="${esc(m.name)}">${esc(m.abbr)}</span>`;
+  };
+  const marketOptions = () => meta.markets.map((m) => ({ value: m.code, label: m.name }));
+  const marketNames = () => meta.markets.map((m) => m.name);
+  const isExternal = (code) => (code || "steam") !== "steam";
+
+  // Предупреждение (не запрет): у предмета с маркета — запрет на обмен 7 дней; предмет из Steam тоже нельзя
+  // передать на сторонний маркет раньше 7 дней после покупки.
+  function weekWarning(buyDate, saleDate, buyMarket, saleMarket) {
+    if (!buyDate || !saleDate) return "";
+    const days = Math.round((new Date(saleDate) - new Date(buyDate)) / 86400000);
+    if (days >= 7) return "";
+    if (isExternal(buyMarket))
+      return `С покупки на ${marketName(buyMarket)} до продажи прошло меньше 7 дней, а купленный на маркете предмет приходит с запретом на обмен 7 дней. Возможно, ошибка в датах.`;
+    if (isExternal(saleMarket))
+      return `С покупки в Steam до продажи на ${marketName(saleMarket)} прошло меньше 7 дней, а купленный в Steam предмет 7 дней нельзя передать. Возможно, ошибка в датах.`;
+    return "";
+  }
+
+  // Поля «Маркет» и «Валюта сделки» (видна только у стороннего маркета).
+  const marketFields = (label, market, dealCurrency) => [
+    { name: "market", label, type: "select", options: marketOptions(), value: market || "steam" },
+    { name: "deal_currency", label: "Валюта сделки", type: "select", options: currencyOptions(),
+      value: dealCurrency || store.get("deal_currency", "RUB"), hidden: !isExternal(market) },
+  ];
+  // Показать или скрыть «Валюту сделки» по выбранному маркету; вернуть валюту цены.
+  function syncDeal(ctx, steamCurrency) {
+    const ext = isExternal(ctx.el("market").value);
+    ctx.form.querySelector('[data-field="deal_currency"]').classList.toggle("hidden", !ext);
+    return ext ? ctx.el("deal_currency").value : steamCurrency;
+  }
 
   // ---------- общие данные ----------
 
@@ -750,8 +790,8 @@ const SF = (() => {
       document.getElementById("btn-buy").classList.toggle("hidden", closed.checked);
       document.getElementById("collapse-toggle").classList.toggle("hidden", closed.checked);
       document.getElementById("edit-hint").textContent = closed.checked
-        ? "Строка — одна продажа. Двойной щелчок по количеству, цене или дате продажи — изменить продажу; портфель и статистика пересчитаются."
-        : "Строка — одна покупка. Двойной щелчок по количеству, цене, дате покупки, валюте или аккаунту — изменить покупку.";
+        ? "Строка — одна продажа. Двойной щелчок по количеству, цене, дате или маркету продажи — изменить продажу; портфель и статистика пересчитаются."
+        : "Строка — одна покупка. Двойной щелчок по количеству, цене, дате покупки, маркету, валюте или аккаунту — изменить покупку.";
       reload();
     }
     window.addEventListener("hashchange", showPane);
@@ -760,6 +800,10 @@ const SF = (() => {
     let table;
 
     const columns = () => closed.checked ? closedColumns() : openColumns();
+    // Прибыль продажи в валюте имеет смысл, только если куплено и продано внутри одного контура (Steam или
+    // сторонние маркеты) и в одной валюте; иначе — прочерк.
+    const DASH = '<span class="muted">—</span>';
+    const comparable = (r) => isExternal(r.buy_market) === isExternal(r.sale_market) && r.buy_currency === r.sale_currency;
     // «Закрытые позиции»: строка на каждую продажу. Количество, цена и дата продажи правятся двойным щелчком.
     const closedColumns = () => [
       { id: "icon", title: "", cls: "icon sticky-1", sortable: false, html: (r) => icon(r.icon) },
@@ -768,18 +812,23 @@ const SF = (() => {
       { id: "quantity", title: "Продано, шт.", key: "quantity", cls: "num", numeric: true, filter: true, html: (r) => num(r.quantity, 0),
         bind: (td, r) => bindSaleEdit(td, r, "quantity") },
       { id: "avg", title: "Цена покупки", key: "avg_price", cls: "num", numeric: true, filter: true,
-        html: (r) => `<span title="в USD по курсу на дату покупки: ${money(r.avg_price_usd, "USD", true)}">${money(r.avg_price, r.currency, true)}</span>` },
+        html: (r) => `<span title="в USD по курсу на дату покупки: ${money(r.avg_price_usd, "USD", true)}">${money(r.avg_price, r.buy_currency, true)}</span>` },
       { id: "sale_price", title: "Цена продажи", key: "sale_price", cls: "num", numeric: true, filter: true,
-        html: (r) => money(r.sale_price, r.currency), bind: (td, r) => bindSaleEdit(td, r, "price") },
+        html: (r) => money(r.sale_price, r.sale_currency), bind: (td, r) => bindSaleEdit(td, r, "price") },
       { id: "first", title: "Дата покупки", key: "first_buy_date", filter: "date", text: (r) => date(r.first_buy_date), html: (r) => date(r.first_buy_date) },
+      { id: "buy_market", title: "Маркет покупки", key: "buy_market", cls: "center", filter: "list", options: marketNames,
+        values: (r) => [marketName(r.buy_market)], text: (r) => marketName(r.buy_market), html: (r) => marketBadge(r.buy_market) },
       { id: "sale_date", title: "Дата продажи", key: "sale_date", filter: "date", text: (r) => date(r.sale_date), html: (r) => date(r.sale_date),
         bind: (td, r) => bindSaleEdit(td, r, "date") },
+      { id: "sale_market", title: "Маркет продажи", key: "sale_market", cls: "center", filter: "list", options: marketNames,
+        values: (r) => [marketName(r.sale_market)], text: (r) => marketName(r.sale_market), html: (r) => marketBadge(r.sale_market),
+        bind: (td, r) => bindMarketEdit(td, r, "sale") },
       { id: "currency", title: "Валюта", key: "currency", filter: true, html: (r) => r.currency },
       { id: "profit", title: "Прибыль", key: "profit", cls: "num", numeric: true, filter: true,
-        html: (r) => `<span class="${r.profit > 0 ? "up" : r.profit < 0 ? "down" : ""}" title="В USD по курсам дат: ${money(r.profit_usd, "USD")}">${r.profit > 0 ? "+" : ""}${money(r.profit, r.currency)}</span>` },
-      { id: "profit_pct", title: "% прибыли", key: "profit_pct", cls: "num", numeric: true, filter: true, html: (r) => pct(r.profit_pct) },
+        html: (r) => !comparable(r) ? DASH : `<span class="${r.profit > 0 ? "up" : r.profit < 0 ? "down" : ""}" title="В USD по курсам дат: ${money(r.profit_usd, "USD")}">${r.profit > 0 ? "+" : ""}${money(r.profit, r.sale_currency)}</span>` },
+      { id: "profit_pct", title: "% прибыли", key: "profit_pct", cls: "num", numeric: true, filter: true, html: (r) => comparable(r) ? pct(r.profit_pct) : DASH },
       { id: "annual_pct", title: "% годовых", key: "annual_pct", cls: "num", numeric: true, filter: true,
-        html: (r) => `<span title="За ${num(r.days, 0)} дн. владения">${pct(r.annual_pct)}</span>` },
+        html: (r) => comparable(r) ? `<span title="За ${num(r.days, 0)} дн. владения">${pct(r.annual_pct)}</span>` : DASH },
       { id: "account", title: "Аккаунт", key: "account", filter: "list", options: accountNames, values: (r) => [r.account],
         html: (r) => esc(r.account) },
       { id: "comment", title: "Комментарий", key: "comment", cls: "comment", filter: true,
@@ -801,10 +850,13 @@ const SF = (() => {
       { id: "quantity", title: "Кол-во", key: "quantity", cls: "num", numeric: true, filter: true, html: (r) => num(r.quantity, 0),
         bind: (td, r) => bindEdit(td, r, "quantity") },
       { id: "avg", title: collapse.checked ? "Средняя цена" : "Цена покупки", key: "avg_price", cls: "num", numeric: true, filter: true,
-        html: (r) => `<span title="${r.avg_price_usd != null ? "в USD по курсу на дату покупки: " + money(r.avg_price_usd, "USD", true) : ""}">${money(r.avg_price, r.currency, true)}</span>`,
+        html: (r) => `<span title="${r.avg_price_usd != null ? "в USD по курсу на дату покупки: " + money(r.avg_price_usd, "USD", true) : ""}">${money(r.avg_price, r.buy_currency, true)}</span>`,
         bind: (td, r) => bindEdit(td, r, "price") },
       { id: "first", title: collapse.checked ? "Первая покупка" : "Дата покупки", key: "first_buy_date", filter: "date",
         text: (r) => date(r.first_buy_date), html: (r) => date(r.first_buy_date), bind: (td, r) => bindEdit(td, r, "date") },
+      { id: "market", title: "Маркет покупки", key: "market", cls: "center", filter: "list", options: marketNames,
+        values: (r) => r.markets.map(marketName), text: (r) => r.markets.map(marketName).join(", "),
+        html: (r) => r.markets.map(marketBadge).join(" "), bind: (td, r) => bindMarketEdit(td, r, "buy") },
       { id: "currency", title: "Валюта", key: "currency", filter: true, html: (r) => r.currency,
         bind: (td, r) => bindEdit(td, r, "currency") },
       { id: "price", title: "Текущая цена", key: "price", cls: "num", numeric: true, filter: true,
@@ -877,8 +929,52 @@ const SF = (() => {
         e.preventDefault();
         editInCell(td, {
           values: { quantity: r.quantity, price: r.sale_price, date: r.sale_date },
-          save: (changes) => saveEdit(r.op_id, changes, "Продажа изменена — портфель пересчитан"),
+          save: async (changes) => {
+            await saveEdit(r.op_id, changes, "Продажа изменена — портфель пересчитан");
+            const warn = changes.date ? weekWarning(r.buy_date, changes.date, r.buy_market, r.sale_market) : "";
+            if (warn) toast(warn, true);
+          },
         }, field);
+      };
+    }
+
+    // Маркет покупки (строка портфеля) или продажи («Закрытые позиции»): диалог «маркет + валюта сделки».
+    // Маркет покупки у позиции с продажами не меняется — это скажет сервер.
+    function bindMarketEdit(td, r, what) {
+      td.classList.add("editable");
+      td.title = (what === "buy" ? marketName(r.market) : marketName(r.sale_market)) + " · двойной щелчок — изменить";
+      td.ondblclick = (e) => {
+        e.preventDefault();
+        if (what === "buy" && !r.single_op) { toast(COLLAPSED_HINT, true); return; }
+        if (what === "buy" && r.has_sales) {
+          toast(`Маркет покупки по позиции с ID ${r.position_no} изменить нельзя - данная позиция уже частично продана с прежними данными.`, true);
+          return;
+        }
+        const market = what === "buy" ? r.single_op.market : r.sale_market;
+        const deal = what === "buy" ? r.single_op.deal_currency : r.sale_deal_currency;
+        const steamCurrency = r.currency;
+        openForm({
+          title: what === "buy" ? `Маркет покупки: ${r.item}` : `Маркет продажи: ${r.item}`,
+          submit: "Сохранить",
+          info: true,
+          layout: [
+            marketFields(what === "buy" ? "Маркет покупки" : "Маркет продажи", market, deal),
+            { name: "_note", type: "static", label: "", required: false,
+              html: `<span class="muted small">Цена (${money(what === "buy" ? r.single_op.price : r.sale_price, what === "buy" ? r.buy_currency : r.sale_currency)}) не меняется — она будет считаться в выбранной валюте; курс к USD пересчитается на дату сделки.</span>` },
+          ],
+          onInput: (ctx) => {
+            syncDeal(ctx, steamCurrency);
+            const warn = what === "sale" ? weekWarning(r.buy_date, r.sale_date, r.buy_market, ctx.el("market").value) : "";
+            ctx.info.innerHTML = warn ? `<span class="warn">⚠ ${esc(warn)}</span>` : "";
+            ctx.info.classList.toggle("hidden", !warn);
+          },
+          onSubmit: async (v) => {
+            const ext = isExternal(v.market);
+            await saveEdit(what === "buy" ? r.single_op.op_id : r.op_id,
+              { market: v.market, deal_currency: ext ? v.deal_currency : null },
+              what === "buy" ? "Маркет покупки изменён" : "Маркет продажи изменён");
+          },
+        });
       };
     }
 
@@ -987,6 +1083,7 @@ const SF = (() => {
         info: true,
         layout: [
           { name: "item", label: "Предмет", type: "item" },
+          marketFields("Маркет покупки", "steam"),
           [{ name: "quantity", label: "Количество", type: "number", attrs: 'min="1" step="1"', value: 1 },
             { name: "price", label: "Цена за штуку", inputmode: "decimal", attrs: 'pattern="[0-9 ]+([.,][0-9]{1,2})?"' }],
           [{ name: "currency", label: "Валюта", type: "select", options: currencyOptions(), value: store.get("currency", "RUB") },
@@ -996,23 +1093,33 @@ const SF = (() => {
           { name: "comment", label: "Комментарий", type: "textarea", required: false },
         ],
         onInput: (ctx) => {
+          const ext = isExternal(ctx.el("market").value);
+          const priceCurrency = syncDeal(ctx, ctx.el("currency").value);
+          // На маркете цена — в валюте сделки, а «Валюта» — валюта строки в Steam, в ней предмет оценивается.
+          ctx.form.querySelector('[data-field="price"] > span').textContent = ext ? `Цена за штуку, ${priceCurrency}` : "Цена за штуку";
+          ctx.form.querySelector('[data-field="currency"] > span').textContent = ext ? "Валюта Steam (для оценки)" : "Валюта";
           ctx.fx = ctx.fx || fxBlock(ctx, {
-            currency: () => ctx.el("currency").value,
+            currency: () => syncDeal(ctx, ctx.el("currency").value),
+            market: () => ctx.el("market").value,
             day: () => ctx.el("date").value || today(),
             amount: () => { const p = parseNum(ctx.el("price").value), q = parseInt(ctx.el("quantity").value, 10); return p != null && q ? p * q : null; },
           });
           ctx.fx();
         },
         onSubmit: async (v) => {
-          await api("POST", "/api/buy", { ...v, account_id: +v.account_id, quantity: +v.quantity, fx_rate: v.fx_rate || null });
+          const ext = isExternal(v.market);
+          await api("POST", "/api/buy", { ...v, account_id: +v.account_id, quantity: +v.quantity, fx_rate: v.fx_rate || null,
+            deal_currency: ext ? v.deal_currency : null });
           remember(v);
+          if (ext) store.set("deal_currency", v.deal_currency);
           toast(`Добавлено: ${v.item}, ${v.quantity} шт.`);
           await reload();
         },
       });
     }
 
-    const rowLabel = (r) => `${esc(r.item)} · ${esc(r.account)} · покупка от ${date(r.first_buy_date)} по ${money(r.avg_price, r.currency, true)}`;
+    const rowLabel = (r) => `${esc(r.item)} · ${esc(r.account)} · покупка от ${date(r.first_buy_date)} по ${money(r.avg_price, r.buy_currency, true)}${
+      isExternal(r.market) ? " на " + esc(marketName(r.market)) : ""}`;
 
     // Продажа — из этой строки (покупки): при удалении продажи штуки вернутся сюда же.
     function sellForm(r) {
@@ -1022,6 +1129,7 @@ const SF = (() => {
         info: true,
         layout: [
           { name: "_row", type: "static", label: "", required: false, html: `<span class="muted small">${rowLabel(r)}</span>` },
+          marketFields("Маркет продажи", "steam"),
           [{ name: "quantity", label: `Количество (есть ${num(r.quantity, 0)})`, type: "number", attrs: `min="1" max="${r.quantity}" step="1"`, value: r.quantity },
             { name: "price", label: `Чистая цена за штуку после комиссии, ${r.currency}`, inputmode: "decimal", attrs: 'pattern="[0-9 ]+([.,][0-9]{1,2})?"' }],
           { name: "date", label: "Дата продажи", type: "date", value: today(), attrs: `max="${today()}"` },
@@ -1032,18 +1140,30 @@ const SF = (() => {
         onInput: (ctx) => {
           const price = () => parseNum(ctx.el("price").value);
           const qty = () => parseInt(ctx.el("quantity").value, 10);
+          const saleCurrency = () => syncDeal(ctx, r.currency);
+          const saleDate = () => ctx.el("date").value || today();
+          ctx.form.querySelector('[data-field="price"] > span').textContent = `Чистая цена за штуку после комиссии, ${saleCurrency()}`;
           ctx.fx = ctx.fx || fxBlock(ctx, {
-            currency: () => r.currency,
-            day: () => ctx.el("date").value || today(),
+            currency: saleCurrency,
+            market: () => ctx.el("market").value,
+            day: saleDate,
             amount: () => price() != null && qty() ? price() * qty() : null,
-            extra: () => price() != null && qty()
-              ? `<br>Прибыль: <b class="${price() >= r.avg_price ? "up" : "down"}">${money((price() - r.avg_price) * qty(), r.currency)}</b> <span class="muted">(цена покупки ${money(r.avg_price, r.currency, true)})</span>` : "",
+            extra: () => {
+              const warn = weekWarning(r.single_op && r.single_op.date, saleDate(), r.market, ctx.el("market").value);
+              // Прибыль в валюте — только когда куплено и продано в одной валюте внутри одного контура.
+              const same = isExternal(r.market) === isExternal(ctx.el("market").value) && saleCurrency() === r.buy_currency;
+              return (same && price() != null && qty()
+                ? `<br>Прибыль: <b class="${price() >= r.avg_price ? "up" : "down"}">${money((price() - r.avg_price) * qty(), saleCurrency())}</b> <span class="muted">(цена покупки ${money(r.avg_price, r.buy_currency, true)})</span>` : "")
+                + (warn ? `<br><span class="warn">⚠ ${esc(warn)}</span>` : "");
+            },
           });
           ctx.fx();
         },
         onSubmit: async (v) => {
+          const ext = isExternal(v.market);
           await api("POST", "/api/sell", { lot_id: r.lot_id, quantity: +v.quantity, price: v.price, date: v.date,
-            fx_rate: v.fx_rate || null, comment: v.comment || "" });
+            fx_rate: v.fx_rate || null, comment: v.comment || "", market: v.market, deal_currency: ext ? v.deal_currency : null });
+          if (ext) store.set("deal_currency", v.deal_currency);
           toast(`Продажа записана: ${r.item}, ${v.quantity} шт.`);
           await reload();
         },
@@ -1081,7 +1201,7 @@ const SF = (() => {
         layout: [{ name: "_note", type: "static", label: "", required: false, html: `<div class="info">
           <p>Будет удалено <b>${num(r.quantity, 0)} шт.</b> <b>${esc(r.item)}</b> с аккаунта <b>${esc(r.account)}</b>
           в валюте <b>${esc(r.currency)}</b> — как ошибочно внесённые.</p>
-          <p>Объём вложенных средств уменьшится на <b>${money(r.accounts[0].cost, r.currency)}</b>.<br>Прошлые продажи не изменятся.</p></div>` }],
+          <p>Объём вложенных средств уменьшится на <b>${money(r.accounts[0].cost, r.buy_currency)}</b>.<br>Прошлые продажи не изменятся.</p></div>` }],
         onSubmit: async () => {
           await api("POST", "/api/remove-position", { lot_id: r.lot_id });
           toast(`Позиция удалена: ${r.item}`);

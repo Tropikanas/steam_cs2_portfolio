@@ -20,7 +20,8 @@ from typing import Any, NamedTuple
 from steamfolio.currencies import Currency
 
 # Поля покупки и продажи, которые можно изменить.
-EDITABLE_FIELDS = ("op_date", "market_hash_name", "account_id", "currency", "quantity", "price", "fx_rate", "fx_source", "comment")
+EDITABLE_FIELDS = ("op_date", "market_hash_name", "account_id", "currency", "quantity", "price", "fx_rate", "fx_source",
+                   "comment", "market", "deal_currency")
 DAYS_PER_MONTH = Decimal("30.4375")
 
 
@@ -44,6 +45,13 @@ class Op:
     cancelled: bool = False
     to_account_id: int | None = None  # для переноса: куда (account_id — откуда)
     position_no: int | None = None  # у покупки: «ID позиции» — номер строки портфеля
+    market: str = "steam"  # где куплено (покупка) или продано (продажа)
+    deal_currency: Currency | None = None  # валюта сделки на стороннем маркете (в ней price)
+
+    @property
+    def price_currency(self) -> Currency | None:
+        """В какой валюте цена: на стороннем маркете — валюта сделки, в Steam — валюта строки."""
+        return self.deal_currency if self.market != "steam" and self.deal_currency is not None else self.currency
 
     @property
     def sort_key(self) -> tuple:
@@ -65,6 +73,8 @@ class Op:
             "fx_rate": str(self.fx_rate) if self.fx_rate is not None else None,
             "fx_source": self.fx_source,
             "comment": self.comment,
+            "market": self.market,
+            "deal_currency": int(self.deal_currency) if self.deal_currency is not None else None,
         }
 
     def with_fields(self, values: dict[str, Any]) -> Op:
@@ -75,6 +85,8 @@ class Op:
             changes["currency"] = Currency(changes["currency"])
         if changes.get("fx_rate") is not None:
             changes["fx_rate"] = Decimal(changes["fx_rate"])
+        if changes.get("deal_currency") is not None:
+            changes["deal_currency"] = Currency(changes["deal_currency"])
         return replace(self, **changes)
 
     @classmethod
@@ -98,6 +110,8 @@ class Op:
             cancelled=row["cancelled_at"] is not None,
             to_account_id=row["to_account_id"],
             position_no=row["position_no"],
+            market=row["market"],
+            deal_currency=Currency(row["deal_currency"]) if row["deal_currency"] is not None else None,
         )
 
 

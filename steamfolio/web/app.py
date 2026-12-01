@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from steamfolio import alerts, auth, backup, catalog, collector, db, history, stats, telegram, views
+from steamfolio import alerts, auth, backup, catalog, collector, db, history, markets, stats, telegram, views
 from steamfolio.clock import today_msk
 from steamfolio.currencies import NAMES, SYMBOLS, USER_CURRENCIES, Currency
 from steamfolio.fx import FxResolver, FxUnavailable
@@ -72,6 +72,15 @@ def currency(code: str) -> Currency:
     return cur
 
 
+def deal_currency(market: str, code: str | None) -> Currency | None:
+    """Валюта сделки — только у стороннего маркета."""
+    if not markets.is_external(market):
+        return None
+    if not code:
+        raise ApiError("Не указана валюта сделки на маркете")
+    return currency(code)
+
+
 # ---------- тела запросов ----------
 
 class TradeIn(BaseModel):
@@ -83,6 +92,8 @@ class TradeIn(BaseModel):
     date: Date | None = None
     comment: str = ""
     fx_rate: str | None = None
+    market: str = markets.STEAM
+    deal_currency: str | None = None  # валюта сделки на стороннем маркете
 
 
 class SellIn(BaseModel):
@@ -92,6 +103,8 @@ class SellIn(BaseModel):
     date: Date | None = None
     comment: str = ""
     fx_rate: str | None = None
+    market: str = markets.STEAM
+    deal_currency: str | None = None
 
 
 class TransferIn(BaseModel):
@@ -138,6 +151,8 @@ class EditIn(BaseModel):
     price: str | None = None
     fx_rate: str | None = None
     comment: str | None = None
+    market: str | None = None
+    deal_currency: str | None = None
 
 
 class AccountIn(BaseModel):
@@ -286,6 +301,8 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
         return {
             "accounts": views.accounts(conn, PORTFOLIO_ID),
             "currencies": [{"code": c.name, "symbol": SYMBOLS[c], "name": NAMES[c]} for c in USER_CURRENCIES],
+            "markets": [{"code": code, "name": n, "abbr": abbr, "color": color}
+                        for code, (n, abbr, color) in markets.MARKETS.items()],
             "today": today_msk().isoformat(),
             "last_update": views.last_update(conn),
         }
@@ -308,8 +325,10 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
         return catalog.search(conn, q[:100])
 
     @app.get("/api/fx")
-    def fx_api(conn: Conn, user: User, currency: str, on: Date | None = None) -> dict[str, Any]:
-        value, source = journal(conn, user).fx.rate(_cur(currency), on or today_msk())
+    def fx_api(conn: Conn, user: User, currency: str, on: Date | None = None, market: str = markets.STEAM) -> dict[str, Any]:
+        fx = journal(conn, user).fx
+        get = fx.real_rate if markets.is_external(market) else fx.rate  # сторонний маркет — курс ЦБ
+        value, source = get(_cur(currency), on or today_msk())
         return {"rate": float(value), "source": source}
 
     def _cur(code: str) -> Currency:
@@ -322,14 +341,16 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
         check_item(conn, body.item)
         cur = currency(body.currency)
         op_id = journal(conn, user).buy(body.item, body.account_id, cur, body.quantity, money(body.price),
-                                        body.date, body.comment.strip(), rate(body.fx_rate))
+                                        body.date, body.comment.strip(), rate(body.fx_rate),
+                                        body.market, deal_currency(body.market, body.deal_currency))
         background.add_task(fetch_prices_now)
         return {"op_id": op_id}
 
     @app.post("/api/sell")
     def sell(body: SellIn, conn: Conn, user: User) -> dict[str, Any]:
         op_id = journal(conn, user).sell(body.lot_id, body.quantity, money(body.price), body.date,
-                                         body.comment.strip(), rate(body.fx_rate))
+                                         body.comment.strip(), rate(body.fx_rate),
+                                         body.market, deal_currency(body.market, body.deal_currency))
         return {"op_id": op_id}
 
     @app.post("/api/transfer")
@@ -420,6 +441,10 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
             changes["fx_rate"] = manual
         if body.comment is not None and body.comment.strip() != current.comment:
             changes["comment"] = body.comment.strip()
+        if body.market is not None:
+            deal = deal_currency(body.market, body.deal_currency)
+            if body.market != current.market or deal != current.deal_currency:
+                changes["market"], changes["deal_currency"] = body.market, deal
         if not changes:
             raise ApiError("Ничего не изменилось")
         return {"op_id": j.edit(op_id, **changes)}

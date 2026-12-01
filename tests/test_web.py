@@ -262,3 +262,36 @@ def test_settings_page_and_api(client):
     bad = client.post("/api/settings/alerts", json={**body, "week3_pct": 50})
     assert bad.status_code == 400 and "×3" in bad.json()["error"]
     assert client.post("/api/settings/telegram-test").status_code == 400  # бот не подключён
+
+
+def test_market_columns_and_collapse_by_contour(client):
+    login(client)
+    acc = client.post("/api/accounts", json={"name": "A"}).json()["id"]
+    trade = {"item": "Kilowatt Case", "account_id": acc, "currency": "RUB", "date": "2026-01-10"}
+    steam = client.post("/api/buy", json={**trade, "quantity": 2, "price": "100"}).json()["op_id"]
+    ext = client.post("/api/buy", json={**trade, "quantity": 3, "price": "7", "market": "buff163", "deal_currency": "CNY"})
+    assert ext.status_code == 200, ext.text
+    no_deal = client.post("/api/buy", json={**trade, "quantity": 1, "price": "7", "market": "buff163"})
+    assert no_deal.status_code == 400 and "валюта сделки" in no_deal.json()["error"]
+    rows = {r["lot_id"]: r for r in rows_of(client)}
+    e = rows[ext.json()["op_id"]]
+    assert (e["market"], e["buy_currency"], e["currency"], e["pct_avg"]) == ("buff163", "CNY", "RUB", None)
+    assert (rows[steam]["market"], rows[steam]["buy_currency"]) == ("steam", "RUB")
+    # «Объединить строки» не смешивает купленное в Steam и на маркетах
+    collapsed = client.get("/api/portfolio?collapse=true").json()["rows"]
+    assert sorted((r["markets"], r["quantity"]) for r in collapsed) == [(["buff163"], 3), (["steam"], 2)]
+    # курс сделки на маркете — ЦБ
+    assert client.get("/api/fx?currency=CNY&on=2026-01-10&market=buff163").json()["source"] == "cbr"
+    # продажа предмета из Steam на маркете
+    sale = client.post("/api/sell", json={"lot_id": steam, "quantity": 1, "price": "15", "date": "2026-01-20",
+                                          "market": "csfloat", "deal_currency": "USD"}).json()["op_id"]
+    [closed] = rows_of(client, closed=True)
+    assert (closed["buy_market"], closed["sale_market"], closed["buy_currency"], closed["sale_currency"]) == \
+        ("steam", "csfloat", "RUB", "USD")
+    # маркет покупки у позиции с продажами не меняется, у продажи — меняется
+    r = client.post(f"/api/ops/{steam}/edit", json={"market": "skinport", "deal_currency": "EUR"})
+    assert r.status_code == 400 and "изменить нельзя" in r.json()["error"]
+    assert client.post(f"/api/ops/{sale}/edit", json={"market": "steam"}).status_code == 200
+    assert rows_of(client, closed=True)[0]["sale_market"] == "steam"
+    assert [m["name"] for m in client.get("/api/meta").json()["markets"]][:8] == \
+        ["Steam", "Market.CSGO", "Lis-Skins", "CS.Money", "Buff163", "Youpin898", "C5Game", "Skinport"]

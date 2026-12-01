@@ -91,6 +91,12 @@ class FxResolver:
             return Decimal(str(row[0])), "steam"
         return self._cbr(currency, day), "cbr"
 
+    def real_rate(self, currency: Currency, day: date) -> tuple[Decimal, str]:
+        """Курс реальных денег — для сделок на сторонних маркетах: всегда ЦБ РФ на дату сделки."""
+        if currency == Currency.USD:
+            return Decimal(1), "usd"
+        return self._cbr(currency, day), "cbr"
+
     def _cbr(self, currency: Currency, day: date) -> Decimal:
         row = self._conn.execute(
             "SELECT rate FROM fx_cbr WHERE date = ? AND currency = ?", (day.isoformat(), int(currency))

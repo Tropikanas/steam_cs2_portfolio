@@ -21,6 +21,12 @@ class FakeFx:
             return Decimal(1), "usd"
         return self.by_date.get((currency, day), self.default[currency]), "steam"
 
+    def real_rate(self, currency: Currency, day: date) -> tuple[Decimal, str]:
+        """Курс ЦБ для сторонних маркетов: в тестах — на 1 больше курса Steam (чтобы их различать)."""
+        if currency == Currency.USD:
+            return Decimal(1), "usd"
+        return self.by_date.get((currency, day), self.default[currency]) + 1, "cbr"
+
 
 @pytest.fixture
 def conn():

@@ -50,8 +50,9 @@ class Op:
 
     @property
     def price_currency(self) -> Currency | None:
-        """В какой валюте цена: на стороннем маркете — валюта сделки, в Steam — валюта строки."""
-        return self.deal_currency if self.market != "steam" and self.deal_currency is not None else self.currency
+        """В какой валюте цена: на стороннем маркете — валюта сделки; в Steam — валюта строки, а у продажи в Steam
+        предмета с маркета (строка в USD) — валюта кошелька Steam, если она указана."""
+        return self.deal_currency if self.deal_currency is not None else self.currency
 
     @property
     def sort_key(self) -> tuple:

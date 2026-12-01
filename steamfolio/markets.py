@@ -1,8 +1,19 @@
 """Площадки, где куплен или продан предмет: Торговая площадка Steam и сторонние маркеты.
 
 Сделки на сторонних маркетах — за реальные деньги: цена в валюте сделки, курс к USD — ЦБ РФ на дату сделки.
-Значок — буквы на цветной плашке (code → подпись, буквы, цвет).
+Значок — логотип маркета, скачанный с его сайта 01.12.2026 (web/static/markets/<code>.*); буквы на цветной
+плашке (code → подпись, буквы, цвет) — запасной вариант, если файла нет.
 """
+
+from pathlib import Path
+
+ICON_DIR = Path(__file__).parent / "web" / "static" / "markets"
+
+
+def icon_url(market: str) -> str | None:
+    found = sorted(ICON_DIR.glob(f"{market}.*"))
+    return f"/static/markets/{found[0].name}" if found else None
+
 
 STEAM = "steam"
 

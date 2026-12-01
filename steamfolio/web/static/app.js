@@ -226,7 +226,7 @@ const SF = (() => {
   const signedUsd = (v) => `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${v > 0 ? "+" : ""}${money(v, "USD")}</span>`;
   // scope — мелкая приписка к названию плитки («по Steam'у»).
   const statTile = (label, value, { tip = "", extra = "", scope = "" } = {}) =>
-    `<div class="card stat"><div class="label"><span>${label}${scope ? ` <span class="scope">${esc(scope)}</span>` : ""}</span>${tip ? `<span class="tip-icon" data-tip="${esc(tip)}" tabindex="0" aria-label="${esc(tip)}">?</span>` : ""}</div><div class="value">${value}</div>${extra}</div>`;
+    `<div class="card stat"><div class="label"><span>${label}</span>${tip ? `<span class="tip-icon" data-tip="${esc(tip)}" tabindex="0" aria-label="${esc(tip)}">?</span>` : ""}</div><div class="value">${value}</div>${scope ? `<div class="scope">${esc(scope)}</div>` : ""}${extra}</div>`;
   const STEAM_SCOPE = "по Steam'у";
   // Текущие позиции: одни и те же три плитки на Портфолио и в Статистике.
   const holdingTiles = (s, unpricedNote) =>
@@ -680,7 +680,9 @@ const SF = (() => {
   const marketName = (code) => marketInfo(code).name;
   const marketBadge = (code) => {
     const m = marketInfo(code);
-    return `<span class="mkt" style="background:${esc(m.color)}" title="${esc(m.name)}">${esc(m.abbr)}</span>`;
+    return m.icon
+      ? `<img class="mkt-icon" src="${esc(m.icon)}" alt="${esc(m.name)}" title="${esc(m.name)}" loading="lazy">`
+      : `<span class="mkt" style="background:${esc(m.color)}" title="${esc(m.name)}">${esc(m.abbr)}</span>`;
   };
   const marketOptions = () => meta.markets.map((m) => ({ value: m.code, label: m.name }));
   const marketNames = () => meta.markets.map((m) => m.name);
@@ -705,11 +707,15 @@ const SF = (() => {
     { name: "deal_currency", label: "Валюта сделки", type: "select", options: currencyOptions(),
       value: dealCurrency || store.get("deal_currency", "RUB"), hidden: !isExternal(market) },
   ];
-  // Показать или скрыть «Валюту сделки» по выбранному маркету; вернуть валюту цены.
-  function syncDeal(ctx, steamCurrency) {
+  // Показать или скрыть «Валюту сделки» по выбранному маркету; вернуть валюту цены. walletInSteam — продажа в Steam
+  // предмета, купленного на маркете (строка в USD): поле остаётся как «Валюта кошелька Steam».
+  function syncDeal(ctx, steamCurrency, walletInSteam = false) {
     const ext = isExternal(ctx.el("market").value);
-    ctx.form.querySelector('[data-field="deal_currency"]').classList.toggle("hidden", !ext);
-    return ext ? ctx.el("deal_currency").value : steamCurrency;
+    const wrap = ctx.form.querySelector('[data-field="deal_currency"]');
+    const shown = ext || walletInSteam;
+    wrap.classList.toggle("hidden", !shown);
+    wrap.querySelector("span").textContent = ext ? "Валюта сделки" : "Валюта кошелька Steam";
+    return shown ? ctx.el("deal_currency").value : steamCurrency;
   }
 
   // ---------- общие данные ----------
@@ -914,6 +920,10 @@ const SF = (() => {
       td.ondblclick = (e) => {
         e.preventDefault();
         if (!r.single_op) { toast(COLLAPSED_HINT, true); return; }
+        if (field === "currency" && isExternal(r.market)) {
+          toast("У позиции, купленной на внешнем маркете, валюта Steam — всегда USD (оценка по ордерам в долларах)", true);
+          return;
+        }
         const b = r.single_op;
         const sold = r.bought - r.quantity;  // ушло из строки продажами и переносами
         editInCell(td, {
@@ -968,8 +978,10 @@ const SF = (() => {
           return;
         }
         const market = what === "buy" ? r.single_op.market : r.sale_market;
-        const deal = what === "buy" ? r.single_op.deal_currency : r.sale_deal_currency;
         const steamCurrency = r.currency;
+        // Продажа предмета с маркета: в Steam — за валюту кошелька (по умолчанию — валюта цены продажи).
+        const wallet = what === "sale" && isExternal(r.buy_market);
+        const deal = what === "buy" ? r.single_op.deal_currency : (r.sale_deal_currency || (wallet ? r.sale_currency : null));
         openForm({
           title: what === "buy" ? `Маркет покупки: ${r.item}` : `Маркет продажи: ${r.item}`,
           submit: "Сохранить",
@@ -980,15 +992,17 @@ const SF = (() => {
               html: `<span class="muted small">Цена (${money(what === "buy" ? r.single_op.price : r.sale_price, what === "buy" ? r.buy_currency : r.sale_currency)}) не меняется — она будет считаться в выбранной валюте; курс к USD пересчитается на дату сделки.</span>` },
           ],
           onInput: (ctx) => {
-            syncDeal(ctx, steamCurrency);
-            const warn = what === "sale" ? weekWarning(r.buy_date, r.sale_date, r.buy_market, ctx.el("market").value) : "";
+            syncDeal(ctx, steamCurrency, wallet);
+            const warn = what === "sale" ? weekWarning(r.buy_date, r.sale_date, r.buy_market, ctx.el("market").value)
+              : isExternal(ctx.el("market").value) && r.currency !== "USD"
+                ? `Купленное на внешнем маркете оценивается в Steam по ордерам в долларах — валюта строки станет USD.` : "";
             ctx.info.innerHTML = warn ? `<span class="warn">⚠ ${esc(warn)}</span>` : "";
             ctx.info.classList.toggle("hidden", !warn);
           },
           onSubmit: async (v) => {
             const ext = isExternal(v.market);
             await saveEdit(what === "buy" ? r.single_op.op_id : r.op_id,
-              { market: v.market, deal_currency: ext ? v.deal_currency : null },
+              { market: v.market, deal_currency: ext || wallet ? v.deal_currency : null },
               what === "buy" ? "Маркет покупки изменён" : "Маркет продажи изменён");
           },
         });
@@ -1114,9 +1128,9 @@ const SF = (() => {
         onInput: (ctx) => {
           const ext = isExternal(ctx.el("market").value);
           const priceCurrency = syncDeal(ctx, ctx.el("currency").value);
-          // На маркете цена — в валюте сделки, а «Валюта» — валюта строки в Steam, в ней предмет оценивается.
+          // На маркете цена — в валюте сделки; в Steam такой предмет оценивается по ордерам в USD — «Валюта» не нужна.
           ctx.form.querySelector('[data-field="price"] > span').textContent = ext ? `Цена за штуку, ${priceCurrency}` : "Цена за штуку";
-          ctx.form.querySelector('[data-field="currency"] > span').textContent = ext ? "Валюта Steam (для оценки)" : "Валюта";
+          ctx.form.querySelector('[data-field="currency"]').classList.toggle("hidden", ext);
           ctx.fx = ctx.fx || fxBlock(ctx, {
             currency: () => syncDeal(ctx, ctx.el("currency").value),
             market: () => ctx.el("market").value,
@@ -1128,8 +1142,8 @@ const SF = (() => {
         onSubmit: async (v) => {
           const ext = isExternal(v.market);
           await api("POST", "/api/buy", { ...v, account_id: +v.account_id, quantity: +v.quantity, fx_rate: v.fx_rate || null,
-            deal_currency: ext ? v.deal_currency : null });
-          remember(v);
+            deal_currency: ext ? v.deal_currency : null, currency: ext ? "USD" : v.currency });
+          remember(ext ? { ...v, currency: store.get("currency", v.currency) } : v);
           if (ext) store.set("deal_currency", v.deal_currency);
           toast(`Добавлено: ${v.item}, ${v.quantity} шт.`);
           await reload();
@@ -1148,7 +1162,7 @@ const SF = (() => {
         info: true,
         layout: [
           { name: "_row", type: "static", label: "", required: false, html: `<span class="muted small">${rowLabel(r)}</span>` },
-          marketFields("Маркет продажи", "steam"),
+          marketFields("Маркет продажи", "steam", isExternal(r.market) ? store.get("currency", "RUB") : null),
           [{ name: "quantity", label: `Количество (есть ${num(r.quantity, 0)})`, type: "number", attrs: `min="1" max="${r.quantity}" step="1"`, value: r.quantity },
             { name: "price", label: `Чистая цена за штуку после комиссии, ${r.currency}`, inputmode: "decimal", attrs: 'pattern="[0-9 ]+([.,][0-9]{1,2})?"' }],
           { name: "date", label: "Дата продажи", type: "date", value: today(), attrs: `max="${today()}"` },
@@ -1159,7 +1173,8 @@ const SF = (() => {
         onInput: (ctx) => {
           const price = () => parseNum(ctx.el("price").value);
           const qty = () => parseInt(ctx.el("quantity").value, 10);
-          const saleCurrency = () => syncDeal(ctx, r.currency);
+          // Предмет с маркета продают в Steam за валюту кошелька — её спрашиваем.
+          const saleCurrency = () => syncDeal(ctx, r.currency, isExternal(r.market));
           const saleDate = () => ctx.el("date").value || today();
           ctx.form.querySelector('[data-field="price"] > span').textContent = `Чистая цена за штуку после комиссии, ${saleCurrency()}`;
           ctx.fx = ctx.fx || fxBlock(ctx, {
@@ -1181,7 +1196,8 @@ const SF = (() => {
         onSubmit: async (v) => {
           const ext = isExternal(v.market);
           await api("POST", "/api/sell", { lot_id: r.lot_id, quantity: +v.quantity, price: v.price, date: v.date,
-            fx_rate: v.fx_rate || null, comment: v.comment || "", market: v.market, deal_currency: ext ? v.deal_currency : null });
+            fx_rate: v.fx_rate || null, comment: v.comment || "", market: v.market,
+            deal_currency: ext || isExternal(r.market) ? v.deal_currency : null });
           if (ext) store.set("deal_currency", v.deal_currency);
           toast(`Продажа записана: ${r.item}, ${v.quantity} шт.`);
           await reload();
@@ -1566,7 +1582,9 @@ const SF = (() => {
       el("summary-all").innerHTML = statTile("Всего вложено", money(s.total_invested_usd, "USD"), { tip: TIPS.totalInvested, scope: STEAM_SCOPE })
         + statTile("Всего продано", money(s.total_sold_usd, "USD"), { tip: TIPS.totalSold, scope: STEAM_SCOPE })
         + realizedTile(s);
-      el("summary-ext").innerHTML = externalTiles(s) + statTile("Итог в реальных деньгах", '<span id="real-total-value"></span>', {
+      el("summary-ext").innerHTML = externalTiles(s);
+      // «Итог» — высокая плитка справа: название и сумма сверху, ниже, через интервал, — поля ввода.
+      el("summary-total").innerHTML = statTile("Итог в реальных деньгах", '<span id="real-total-value"></span>', {
         tip: TIPS.realTotal,
         extra: `<div class="real-total-fields">
           <label class="small muted">Коэффициент вывода из Steam<input id="rt-coef" inputmode="decimal" placeholder="например, 0,7" value="${esc(fmtInput(data.real_total.coef))}"></label>

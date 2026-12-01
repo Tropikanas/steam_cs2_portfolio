@@ -275,7 +275,7 @@ def test_market_columns_and_collapse_by_contour(client):
     assert no_deal.status_code == 400 and "валюта сделки" in no_deal.json()["error"]
     rows = {r["lot_id"]: r for r in rows_of(client)}
     e = rows[ext.json()["op_id"]]
-    assert (e["market"], e["buy_currency"], e["currency"], e["pct_avg"]) == ("buff163", "CNY", "RUB", None)
+    assert (e["market"], e["buy_currency"], e["currency"], e["pct_avg"]) == ("buff163", "CNY", "USD", None)
     assert (rows[steam]["market"], rows[steam]["buy_currency"]) == ("steam", "RUB")
     # «Объединить строки» не смешивает купленное в Steam и на маркетах
     collapsed = client.get("/api/portfolio?collapse=true").json()["rows"]

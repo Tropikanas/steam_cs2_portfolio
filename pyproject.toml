@@ -26,4 +26,4 @@ build-backend = "setuptools.build_meta"
 include = ["steamfolio*"]
 
 [tool.setuptools.package-data]
-"steamfolio.web" = ["templates/*.html", "static/*"]
+"steamfolio.web" = ["templates/*.html", "static/*", "static/markets/*"]

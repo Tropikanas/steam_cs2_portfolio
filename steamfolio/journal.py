@@ -100,6 +100,8 @@ class Journal:
         в валюте сделки deal_currency, курс к USD — ЦБ РФ на дату покупки."""
         op_date = op_date or today_msk()
         market, deal_currency = self._deal(market, deal_currency)
+        if markets.is_external(market):
+            currency = Currency.USD  # купленное на маркете оценивается в Steam по ордерам в долларах
         self._check_trade(item, account_id, currency, quantity, price, op_date)
         op = Op(PENDING_ID, "buy", op_date, utcnow(), item, account_id, currency, quantity, price,
                 comment=comment, market=market, deal_currency=deal_currency)
@@ -115,7 +117,7 @@ class Journal:
         строки, на стороннем маркете (market) — в валюте сделки deal_currency."""
         lot = self._lot(lot_id)
         op_date = op_date or today_msk()
-        market, deal_currency = self._deal(market, deal_currency)
+        market, deal_currency = self._sale_deal(lot, market, deal_currency)
         self._check_trade(lot.market_hash_name, lot.account_id, lot.currency, quantity, price, op_date)
         op = Op(PENDING_ID, "sell", op_date, utcnow(), lot.market_hash_name, lot.account_id, lot.currency,
                 quantity, price, target_id=lot_id, comment=comment, market=market, deal_currency=deal_currency)
@@ -198,22 +200,33 @@ class Journal:
         if "currency" in changes:
             changes["currency"] = Currency(changes["currency"])
         if "market" in changes or "deal_currency" in changes:
-            changes["market"], changes["deal_currency"] = self._deal(
-                changes.get("market", target.market),
-                changes["deal_currency"] if "deal_currency" in changes else target.deal_currency)
+            market = changes.get("market", target.market)
+            deal = changes["deal_currency"] if "deal_currency" in changes else target.deal_currency
+            if target.kind == "sell":
+                changes["market"], changes["deal_currency"] = self._sale_deal(self.op(target.target_id), market, deal)
+            else:
+                changes["market"], changes["deal_currency"] = self._deal(market, deal)
+        if target.kind == "buy":
+            # Купленное на маркете оценивается в Steam в долларах: валюта строки — всегда USD.
+            to_external = markets.is_external(changes.get("market", target.market))
+            if to_external and "currency" in changes and changes["currency"] != Currency.USD:
+                raise JournalError("У позиции, купленной на внешнем маркете, валюта Steam — всегда USD")
+            if to_external and target.currency != Currency.USD:
+                changes["currency"] = Currency.USD
         moves = {k for k in ("market_hash_name", "account_id", "currency")
                  if k in changes and changes[k] != getattr(target, k)}
         has_sales = target.kind == "buy" and any(op.kind == "sell" and op.target_id == op_id for op in self.ops())
+        # Смена маркета (и с ней валюты строки) — своё сообщение, раньше общего про аккаунт и валюту.
+        if has_sales and any(k in changes and changes[k] != getattr(target, k) for k in ("market", "deal_currency")):
+            raise JournalError(
+                f"Маркет покупки по позиции с ID {target.position_no} изменить нельзя - данная позиция уже "
+                "частично продана с прежними данными.")
         if has_sales and moves:
             # Иначе прошлые продажи в «Закрытых позициях» оказались бы с другого аккаунта (в другой валюте, другого предмета).
             raise JournalError(
                 f"Аккаунт и валюту по позиции с ID {target.position_no} редактировать нельзя - данная позиция уже "
                 "частично продана с прежними данными.\n"
                 "Изменение кол-ва закупленного, цены и даты закупки разрешена - произойдёт пересчёт закрытых позиций.")
-        if has_sales and any(k in changes and changes[k] != getattr(target, k) for k in ("market", "deal_currency")):
-            raise JournalError(
-                f"Маркет покупки по позиции с ID {target.position_no} изменить нельзя - данная позиция уже "
-                "частично продана с прежними данными.")
         if "fx_rate" in changes:
             changes["fx_rate"] = Decimal(changes["fx_rate"])
             changes["fx_source"] = "manual"
@@ -456,6 +469,17 @@ class Journal:
         if deal_currency not in USER_CURRENCIES:
             raise JournalError("Валюта сделки должна быть одной из валют Steam")
         return market, deal_currency
+
+    def _sale_deal(self, lot: Op, market: str | None, deal_currency: Currency | int | None) -> tuple[str, Currency | None]:
+        """Маркет и валюта продажи. Предмет с маркета (строка в USD) можно продать в Steam за валюту кошелька —
+        тогда она записывается как валюта сделки; у предмета из Steam продажа в Steam — в валюте строки."""
+        market = market or markets.STEAM
+        if markets.is_external(market) or not markets.is_external(lot.market) or deal_currency is None:
+            return self._deal(market, deal_currency)
+        deal_currency = Currency(deal_currency)
+        if deal_currency not in USER_CURRENCIES:
+            raise JournalError("Валюта должна быть одной из валют Steam")
+        return market, None if deal_currency == lot.currency else deal_currency
 
     def _check_trade(self, item: str | None, account_id: int | None, currency: Currency | None,
                      quantity: int | None, price: int | None, op_date: date) -> None:

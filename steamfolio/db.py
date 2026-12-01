@@ -431,6 +431,18 @@ MIGRATIONS: list[str] = [
     ALTER TABLE operations_new RENAME TO operations;
     CREATE INDEX operations_portfolio ON operations(portfolio_id, op_date);
     """,
+    # 14: купленное на внешнем маркете оценивается в Steam по ордерам в долларах — валюта строки USD (1).
+    # Продажи из таких строк и переносы — вместе со строкой; продажа в Steam сохраняет свою валюту кошелька
+    # как валюту сделки (цена в ней не меняется).
+    """
+    UPDATE operations SET deal_currency = currency
+    WHERE kind = 'sell' AND market = 'steam' AND deal_currency IS NULL AND currency <> 1
+      AND target_id IN (SELECT id FROM operations WHERE kind = 'buy' AND market <> 'steam');
+    UPDATE operations SET currency = 1
+    WHERE (kind = 'sell' AND target_id IN (SELECT id FROM operations WHERE kind = 'buy' AND market <> 'steam'))
+       OR (kind = 'transfer' AND json_extract(payload, '$.lot') IN (SELECT id FROM operations WHERE kind = 'buy' AND market <> 'steam'));
+    UPDATE operations SET currency = 1 WHERE kind = 'buy' AND market <> 'steam';
+    """,
 ]
 
 

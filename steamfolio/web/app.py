@@ -73,12 +73,13 @@ def currency(code: str) -> Currency:
 
 
 def deal_currency(market: str, code: str | None) -> Currency | None:
-    """Валюта сделки — только у стороннего маркета."""
-    if not markets.is_external(market):
-        return None
-    if not code:
+    """Валюта сделки: обязательна на стороннем маркете; в Steam — только валюта кошелька при продаже предмета
+    с маркета (лишнее журнал отбросит)."""
+    if code:
+        return currency(code)
+    if markets.is_external(market):
         raise ApiError("Не указана валюта сделки на маркете")
-    return currency(code)
+    return None
 
 
 # ---------- тела запросов ----------
@@ -310,7 +311,7 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
         return {
             "accounts": views.accounts(conn, PORTFOLIO_ID),
             "currencies": [{"code": c.name, "symbol": SYMBOLS[c], "name": NAMES[c]} for c in USER_CURRENCIES],
-            "markets": [{"code": code, "name": n, "abbr": abbr, "color": color}
+            "markets": [{"code": code, "name": n, "abbr": abbr, "color": color, "icon": markets.icon_url(code)}
                         for code, (n, abbr, color) in markets.MARKETS.items()],
             "today": today_msk().isoformat(),
             "last_update": views.last_update(conn),

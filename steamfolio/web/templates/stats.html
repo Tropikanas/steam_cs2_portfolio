@@ -1,9 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Статистика · Портфолио Steam{% endblock %}
 {% block content %}
-<section class="summary" id="summary-now"></section>
-<section class="summary" id="summary-all"></section>
-<section class="summary" id="summary-ext"></section>
+<!-- Слева три ряда плиток (текущие позиции, за всю историю, внешние маркеты), справа — «Итог в реальных деньгах»
+     высотой во все три ряда. -->
+<div class="summary-wrap">
+  <div class="summary-rows">
+    <section class="summary" id="summary-now"></section>
+    <section class="summary" id="summary-all"></section>
+    <section class="summary" id="summary-ext"></section>
+  </div>
+  <div class="summary-side" id="summary-total"></div>
+</div>
 
 <section class="card panel">
   <div class="panel-head">

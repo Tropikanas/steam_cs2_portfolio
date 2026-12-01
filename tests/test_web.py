@@ -295,3 +295,21 @@ def test_market_columns_and_collapse_by_contour(client):
     assert rows_of(client, closed=True)[0]["sale_market"] == "steam"
     assert [m["name"] for m in client.get("/api/meta").json()["markets"]][:8] == \
         ["Steam", "Market.CSGO", "Lis-Skins", "CS.Money", "Buff163", "Youpin898", "C5Game", "Skinport"]
+
+
+def test_real_total_fields_and_external_tiles(client):
+    login(client)
+    acc = client.post("/api/accounts", json={"name": "A"}).json()["id"]
+    assert client.get("/api/stats").json()["real_total"] == {"coef": None, "steam_balance_usd": None}
+    r = client.post("/api/stats/real-total", json={"coef": "0,7", "steam_balance_usd": "12,5"})
+    assert r.status_code == 200 and r.json() == {"coef": 0.7, "steam_balance_usd": 12.5}
+    assert client.get("/api/stats").json()["real_total"] == {"coef": 0.7, "steam_balance_usd": 12.5}
+    assert client.post("/api/stats/real-total", json={"coef": "5"}).status_code == 400
+    assert client.post("/api/stats/real-total", json={"coef": "0,7", "steam_balance_usd": "-1"}).status_code == 400
+    assert client.post("/api/stats/real-total", json={"coef": "abc"}).status_code == 400
+    # плитки внешних маркетов — в сводке «Текущего портфеля» и баланс — в «Закрытых позициях»
+    client.post("/api/buy", json={"item": "Kilowatt Case", "account_id": acc, "currency": "RUB", "quantity": 1,
+                                  "price": "7", "date": "2026-01-10", "market": "buff163", "deal_currency": "CNY"})
+    summary = client.get("/api/portfolio").json()["summary"]
+    assert (summary["ext_invested_usd"], summary["ext_sold_usd"], summary["ext_balance_usd"]) == (1.0, 0.0, -1.0)
+    assert client.get("/api/portfolio?closed=true").json()["summary"]["ext_balance_usd"] == -1.0

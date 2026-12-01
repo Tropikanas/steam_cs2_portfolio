@@ -206,6 +206,7 @@ def portfolio(
             "value_usd": _units(value),
             "profit_usd": _units(value - invested),
             "unpriced": unpriced,
+            **external_summary(ledger),
         },
         "last_update": last_update(conn),
     }

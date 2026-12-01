@@ -8,6 +8,7 @@ from steamfolio.currencies import Currency
 RUB, USD = Currency.RUB, Currency.USD
 CASE = "Kilowatt Case"
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+NO_EXTERNAL = {"ext_invested_usd": 0.0, "ext_sold_usd": 0.0, "ext_balance_usd": 0.0}  # сделок на маркетах нет
 
 
 def snapshot(conn, item, currency, best_buy, when, rate=None):
@@ -88,7 +89,7 @@ def test_portfolio_row_prices_and_periods(conn, journal, acc):
     assert row["pct_1d"] == 25.0
     assert row["pct_7d"] == 50.0
     assert row["pct_30d"] == 87.5
-    assert data["summary"] == {"invested_usd": 1.25, "value_usd": 2.0, "profit_usd": 0.75, "unpriced": 0}
+    assert data["summary"] == {"invested_usd": 1.25, "value_usd": 2.0, "profit_usd": 0.75, "unpriced": 0, **NO_EXTERNAL}
 
 
 def test_period_is_empty_without_old_enough_history(conn, journal, acc):
@@ -114,7 +115,7 @@ def test_collapse_accounts_weighted_average(conn, journal, acc, acc2):
 def test_unpriced_item_counted_at_cost(conn, journal, acc):
     journal.buy(CASE, acc, RUB, 2, 1000, date(2026, 10, 1))
     summary = views.portfolio(conn, journal.ledger(), now=NOW)["summary"]
-    assert summary == {"invested_usd": 0.25, "value_usd": 0.25, "profit_usd": 0.0, "unpriced": 1}
+    assert summary == {"invested_usd": 0.25, "value_usd": 0.25, "profit_usd": 0.0, "unpriced": 1, **NO_EXTERNAL}
 
 
 def test_closed_positions_are_sales(conn, journal, acc):

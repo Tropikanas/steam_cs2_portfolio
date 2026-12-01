@@ -212,25 +212,37 @@ const SF = (() => {
   };
   // Плитки сводки (Портфолио, Ордера, Статистика): одинаковый размер, подсказка при наведении.
   const TIPS = {
-    invested: "Сумма инвестиций в предметы, находящиеся в данный момент в портфолио по курсу на дату покупки",
-    value: "Текущая стоимость предметов, находящихся в данный момент в портфолио по текущему курсу (берётся по наивысшему ордеру на покупку на ТП Steam)",
+    invested: "Сумма инвестиций в предметы, находящиеся в данный момент в портфолио по курсу на дату покупки. Купленное на внешних маркетах для Steam «бесплатно» и здесь не учитывается.",
+    value: "Текущая стоимость предметов, находящихся в данный момент в портфолио по текущему курсу (берётся по наивысшему ордеру на покупку на ТП Steam), в том числе купленных на внешних маркетах (без цены в Steam — 0)",
     unrealized: "Разница между текущей стоимостью имеющихся предметов и суммой вложений в них",
-    totalInvested: "Сумма инвестиций в Steam за всю историю портфеля по курсу на дату покупки. Учитывает все предметы, которые когда-либо были куплены, а затем проданы или находятся в портфолио. Не учитывает удалённые покупки.",
-    totalSold: "Сумма продаж за всю историю портфеля по курсу на дату продажи (без исключения объёма вложенных средств)",
-    totalProfit: "Разница между суммой продажи всех проданных предметов в портфеле и суммой их закупки.",
+    totalInvested: "Сумма инвестиций в Steam за всю историю портфеля по курсу на дату покупки. Учитывает все предметы, которые когда-либо были куплены в Steam, а затем проданы или находятся в портфолио. Не учитывает удалённые покупки и покупки на внешних маркетах.",
+    totalSold: "Сумма продаж в Steam за всю историю портфеля по курсу на дату продажи (без исключения объёма вложенных средств). Продажи на внешних маркетах не учитываются.",
+    totalProfit: "Разница между суммой продажи всех проданных в Steam предметов в портфеле и суммой их закупки. Купленное на внешних маркетах и проданное в Steam — вся выручка; купленное в Steam и проданное на внешнем маркете — минус цена покупки.",
+    extInvested: "Реальных денег в пересчёте к доллару по курсу ЦБ на дату покупки",
+    extSold: "Реальных денег в пересчёте к доллару по курсу ЦБ на дату продажи",
+    extBalance: "Реальных денег, разница между вложенным и проданным. <Баланс внешних маркетов> + <Текущая стоимость по Steam> × <Коэффициент вывода из Steam> даёт сумму реальных денег как итог инвестирования в Steam",
+    realTotal: "Баланс внешних маркетов + (Текущая стоимость по Steam + Баланс на аккаунтах Steam) × Коэффициент вывода из Steam. Коэффициент — какая доля денег Steam доходит до вас реальными деньгами при выводе (например, 0,7).",
   };
   const signedUsd = (v) => `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${v > 0 ? "+" : ""}${money(v, "USD")}</span>`;
-  const statTile = (label, value, { tip = "", extra = "" } = {}) =>
-    `<div class="card stat"><div class="label">${label}${tip ? `<span class="tip-icon" data-tip="${esc(tip)}" tabindex="0" aria-label="${esc(tip)}">?</span>` : ""}</div><div class="value">${value}</div>${extra}</div>`;
+  // scope — мелкая приписка к названию плитки («по Steam'у»).
+  const statTile = (label, value, { tip = "", extra = "", scope = "" } = {}) =>
+    `<div class="card stat"><div class="label"><span>${label}${scope ? ` <span class="scope">${esc(scope)}</span>` : ""}</span>${tip ? `<span class="tip-icon" data-tip="${esc(tip)}" tabindex="0" aria-label="${esc(tip)}">?</span>` : ""}</div><div class="value">${value}</div>${extra}</div>`;
+  const STEAM_SCOPE = "по Steam'у";
   // Текущие позиции: одни и те же три плитки на Портфолио и в Статистике.
   const holdingTiles = (s, unpricedNote) =>
-    statTile("Вложено в текущие позиции", money(s.invested_usd, "USD"), { tip: TIPS.invested })
-    + statTile("Текущая стоимость", money(s.value_usd, "USD"), { tip: TIPS.value })
+    statTile("Вложено в текущие позиции", money(s.invested_usd, "USD"), { tip: TIPS.invested, scope: STEAM_SCOPE })
+    + statTile("Текущая стоимость", money(s.value_usd, "USD"), { tip: TIPS.value, scope: STEAM_SCOPE })
     + statTile(s.profit_usd < 0 ? "Нереализованный убыток" : "Нереализованная прибыль", signedUsd(s.profit_usd),
-      { tip: TIPS.unrealized, extra: s.unpriced ? `<div class="small muted">${unpricedNote(s.unpriced)}</div>` : "" });
+      { tip: TIPS.unrealized, scope: STEAM_SCOPE, extra: s.unpriced ? `<div class="small muted">${unpricedNote(s.unpriced)}</div>` : "" });
   // Реализованная прибыль/убыток: одна и та же плитка в Статистике и в «Закрытых позициях».
   const realizedTile = (s) => statTile(s.total_profit_usd < 0 ? "Реализованный убыток" : "Реализованная прибыль",
-    signedUsd(s.total_profit_usd), { tip: TIPS.totalProfit });
+    signedUsd(s.total_profit_usd), { tip: TIPS.totalProfit, scope: STEAM_SCOPE });
+  // Внешний контур (реальные деньги): вложено, продано, баланс.
+  const extBalanceTile = (s) => statTile("Баланс внешних маркетов", signedUsd(s.ext_balance_usd), { tip: TIPS.extBalance });
+  const externalTiles = (s) =>
+    statTile("Вложено на внешних маркетах", money(s.ext_invested_usd, "USD"), { tip: TIPS.extInvested })
+    + statTile("Продано на внешних маркетах", money(s.ext_sold_usd, "USD"), { tip: TIPS.extSold })
+    + extBalanceTile(s);
   const pct = (v) => v == null ? '<span class="muted">—</span>'
     : `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${v > 0 ? "+" : ""}${num(v, 1)}%</span>`;
   const date = (iso) => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "—";
@@ -1068,8 +1080,10 @@ const SF = (() => {
     async function reload() {
       const data = await api("GET", `/api/portfolio?collapse=${collapse.checked}&closed=${closed.checked}`);
       const s = data.summary;
-      document.getElementById("summary").innerHTML = closed.checked ? realizedTile(s)
+      document.getElementById("summary").innerHTML = closed.checked ? realizedTile(s) + extBalanceTile(s)
         : holdingTiles(s, (n) => `без цены: ${n} — учтены по себестоимости`);
+      // Под стимовскими плитками «Текущего портфеля» — плитки внешних маркетов.
+      document.getElementById("summary-ext").innerHTML = closed.checked ? "" : externalTiles(s);
       // Продажи всегда построчно — «Объединить строки» к ним не относится.
       collapse.disabled = closed.checked;
       table = makeTable(document.getElementById("table"), columns(), {
@@ -1549,10 +1563,41 @@ const SF = (() => {
     function renderSummary() {
       const s = data.summary;
       el("summary-now").innerHTML = holdingTiles(s, (n) => `без цены: ${n}`);
-      el("summary-all").innerHTML = statTile("Всего вложено", money(s.total_invested_usd, "USD"), { tip: TIPS.totalInvested })
-        + statTile("Всего продано", money(s.total_sold_usd, "USD"), { tip: TIPS.totalSold })
+      el("summary-all").innerHTML = statTile("Всего вложено", money(s.total_invested_usd, "USD"), { tip: TIPS.totalInvested, scope: STEAM_SCOPE })
+        + statTile("Всего продано", money(s.total_sold_usd, "USD"), { tip: TIPS.totalSold, scope: STEAM_SCOPE })
         + realizedTile(s);
+      el("summary-ext").innerHTML = externalTiles(s) + statTile("Итог в реальных деньгах", '<span id="real-total-value"></span>', {
+        tip: TIPS.realTotal,
+        extra: `<div class="real-total-fields">
+          <label class="small muted">Коэффициент вывода из Steam<input id="rt-coef" inputmode="decimal" placeholder="например, 0,7" value="${esc(fmtInput(data.real_total.coef))}"></label>
+          <label class="small muted">Баланс на аккаунтах Steam, $<input id="rt-balance" inputmode="decimal" placeholder="0" value="${esc(fmtInput(data.real_total.steam_balance_usd))}"></label>
+        </div>`,
+      });
+      const coefEl = el("rt-coef"), balanceEl = el("rt-balance");
+      // Итог считается сразу при вводе; сохраняется на сервере при выходе из поля или Enter.
+      const draw = () => {
+        const coef = parseNum(coefEl.value), balance = parseNum(balanceEl.value) || 0;
+        el("real-total-value").innerHTML = coef == null
+          ? '<span class="muted small">укажите коэффициент</span>'
+          : signedUsd(Math.round((s.ext_balance_usd + (s.value_usd + balance) * coef) * 100) / 100);
+      };
+      // Сохранения — по очереди: иначе более раннее могло бы прийти на сервер последним и затереть новое.
+      const save = () => {
+        saving = saving.then(async () => {
+          try {
+            data.real_total = await api("POST", "/api/stats/real-total", { coef: coefEl.value, steam_balance_usd: balanceEl.value });
+          } catch (e) { toast(e.message, true); }
+        });
+      };
+      [coefEl, balanceEl].forEach((inp) => {
+        inp.addEventListener("input", draw);
+        inp.addEventListener("change", save);
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
+      });
+      draw();
     }
+    const fmtInput = (v) => v == null ? "" : String(v).replace(".", ",");
+    let saving = Promise.resolve();
 
     function renderLine() {
       zoomStart = zoomHover = null;  // график перерисован — начатое выделение не продолжается

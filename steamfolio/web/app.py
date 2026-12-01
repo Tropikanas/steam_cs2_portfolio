@@ -155,6 +155,15 @@ class EditIn(BaseModel):
     deal_currency: str | None = None
 
 
+class RealTotalIn(BaseModel):
+    coef: str | None = None
+    steam_balance_usd: str | None = None
+
+
+# Поля под плашкой «Итог в реальных деньгах» (app_settings).
+REAL_TOTAL_KEY = "real_total"
+
+
 class AccountIn(BaseModel):
     name: str | None = None
     hidden: bool | None = None
@@ -409,9 +418,28 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
             "sales": stats.best_operations(ledger, ops),
             # Внешний контур: график «Total внешние» и валюты сделок; есть ли сделки на маркетах (Total+).
             "external": stats.external_series(ops),
+            "real_total": db.get_setting(conn, REAL_TOTAL_KEY, {"coef": None, "steam_balance_usd": None}),
             "has_external": bool(stats.external_lots(ops)) or any(
                 op.kind == "sell" and markets.is_external(op.market) for op in ops),
         }
+
+    @app.post("/api/stats/real-total")
+    def real_total_save(body: RealTotalIn, conn: Conn, user: User) -> dict[str, Any]:
+        """Поля под плашкой «Итог в реальных деньгах»: коэффициент вывода из Steam и баланс на аккаунтах Steam."""
+        values = {}
+        for key, raw, low, high in (("coef", body.coef, 0, 2), ("steam_balance_usd", body.steam_balance_usd, 0, 10**9)):
+            if raw in (None, ""):
+                values[key] = None
+                continue
+            try:
+                value = float(str(raw).replace(" ", "").replace(",", "."))
+            except ValueError as e:
+                raise ApiError("Введите число") from e
+            if not low <= value <= high:
+                raise ApiError("Коэффициент — от 0 до 2" if key == "coef" else "Баланс не может быть отрицательным")
+            values[key] = value
+        db.set_setting(conn, REAL_TOTAL_KEY, values)
+        return values
 
     @app.get("/api/stats/series")
     def stats_series(conn: Conn, user: User, currency: str = "TOTAL") -> dict[str, Any]:

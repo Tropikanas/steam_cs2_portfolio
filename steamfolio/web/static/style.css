@@ -162,6 +162,11 @@ main { padding: 16px; max-width: 1600px; margin: 0 auto; }
 }
 .tip-icon:hover::after, .tip-icon:focus::after { opacity: 1; visibility: visible; transition-delay: .15s; }
 .stat .label { color: var(--muted); font-size: 12px; }
+.stat .label .scope { font-size: 10px; opacity: .85; white-space: nowrap; }
+/* Поля под «Итогом в реальных деньгах»: коэффициент вывода и баланс на аккаунтах Steam. */
+.real-total-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.real-total-fields label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; line-height: 1.2; }
+.real-total-fields input { width: 100%; min-width: 0; padding: 3px 6px; font-size: 13px; }
 .stat .value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }

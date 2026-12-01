@@ -55,6 +55,7 @@ a:hover { text-decoration: underline; }
 th.center, td.center { text-align: center; }  /* «ID позиции» */
 .warn { color: var(--warn); }
 .nowrap { white-space: nowrap; }
+.dash-tip { cursor: help; }
 /* Значок маркета: буквы на цветной плашке (цвет — из списка маркетов). */
 .mkt {
   display: inline-block; min-width: 24px; padding: 1px 4px; border-radius: 4px;
@@ -235,6 +236,9 @@ th.sticky-1, td.sticky-1 { position: sticky; left: 0; z-index: 1; }
 th.sticky-2, td.sticky-2 { position: sticky; left: 44px; z-index: 1; box-shadow: 1px 0 0 var(--border); }
 th.sticky-1, th.sticky-2 { z-index: 2; }
 td.actions { white-space: nowrap; }
+/* Кнопки строки (Продано, Перенести, удалить) закреплены справа: таблица шире экрана, но они всегда видны. */
+th.sticky-r, td.sticky-r { position: sticky; right: 0; z-index: 1; box-shadow: -1px 0 0 var(--border); }
+th.sticky-r { z-index: 2; }
 td.actions button + button { margin-left: 4px; }
 .stale { color: var(--muted); text-decoration: underline dotted; cursor: help; }
 td.editable { cursor: cell; }

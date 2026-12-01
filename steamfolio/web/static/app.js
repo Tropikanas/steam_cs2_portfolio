@@ -687,6 +687,9 @@ const SF = (() => {
   const marketOptions = () => meta.markets.map((m) => ({ value: m.code, label: m.name }));
   const marketNames = () => meta.markets.map((m) => m.name);
   const isExternal = (code) => (code || "steam") !== "steam";
+  // Подсказки на прочерках: позиция с внешнего маркета («% к цене покупки») и продажа между Steam и маркетом.
+  const EXTERNAL_PCT_TIP = "Для позиций, купленных на внешних маркетах процент не выводится, т.к. текущая стоимость предмета считается в деньгах Steam'а, а цена закупки - в реальных деньгах";
+  const CROSS_SALE_TIP = "Для продаж между Steam и внешними маркетами прибыль не выводится, т.к. цена покупки и цена продажи - в разных деньгах (Steam'а и реальных)";
 
   // Предупреждение (не запрет): у предмета с маркета — запрет на обмен 7 дней; предмет из Steam тоже нельзя
   // передать на сторонний маркет раньше 7 дней после покупки.
@@ -821,7 +824,7 @@ const SF = (() => {
     const columns = () => closed.checked ? closedColumns() : openColumns();
     // Перекрёстная продажа (куплено в Steam — продано на маркете или наоборот): прибыли нет, прочерк.
     // Внутри контура в разных валютах (на маркетах) — прибыль в USD, % — через USD.
-    const DASH = '<span class="muted">—</span>';
+    const DASH = `<span class="muted dash-tip" title="${esc(CROSS_SALE_TIP)}">—</span>`;
     const comparable = (r) => !r.cross;
     // «Закрытые позиции»: строка на каждую продажу. Количество, цена и дата продажи правятся двойным щелчком.
     const closedColumns = () => [
@@ -835,8 +838,6 @@ const SF = (() => {
       { id: "sale_price", title: "Цена продажи", key: "sale_price", cls: "num", numeric: true, filter: true,
         html: (r) => money(r.sale_price, r.sale_currency), bind: (td, r) => bindSaleEdit(td, r, "price") },
       { id: "first", title: "Дата покупки", key: "first_buy_date", filter: "date", text: (r) => date(r.first_buy_date), html: (r) => date(r.first_buy_date) },
-      { id: "buy_market", title: "Маркет покупки", key: "buy_market", cls: "center", filter: "list", options: marketNames,
-        values: (r) => [marketName(r.buy_market)], text: (r) => marketName(r.buy_market), html: (r) => marketBadge(r.buy_market) },
       { id: "sale_date", title: "Дата продажи", key: "sale_date", filter: "date", text: (r) => date(r.sale_date), html: (r) => date(r.sale_date),
         bind: (td, r) => bindSaleEdit(td, r, "date") },
       { id: "sale_market", title: "Маркет продажи", key: "sale_market", cls: "center", filter: "list", options: marketNames,
@@ -854,13 +855,15 @@ const SF = (() => {
         html: (r) => comparable(r) ? `<span title="За ${num(r.days, 0)} дн. владения">${pct(r.annual_pct)}</span>` : DASH },
       { id: "account", title: "Аккаунт", key: "account", filter: "list", options: accountNames, values: (r) => [r.account],
         html: (r) => esc(r.account) },
+      { id: "buy_market", title: "Маркет покупки", key: "buy_market", cls: "center", filter: "list", options: marketNames,
+        values: (r) => [marketName(r.buy_market)], text: (r) => marketName(r.buy_market), html: (r) => marketBadge(r.buy_market) },
       { id: "comment", title: "Комментарий", key: "comment", cls: "comment", filter: true,
         html: (r) => `<span class="comment-edit ${r.comment ? "" : "empty"}" tabindex="0">${esc(r.comment)}</span>`,
         bind: (td, r) => bindComment(td, r, r.op_id) },  // комментарий продажи
       // Из какой позиции «Текущего портфеля» продано (не правится).
       { id: "position_no", title: "ID позиции", key: "position_no", cls: "num center", numeric: true, filter: true,
         html: (r) => r.position_no ?? "" },
-      { id: "actions", title: "", cls: "actions", sortable: false,
+      { id: "actions", title: "", cls: "actions sticky-r", sortable: false,
         html: () => `<button class="small danger icon-btn" title="Удалить продажу" aria-label="Удалить продажу">${TRASH_ICON}</button>`,
         bind: (td, r) => { td.querySelector("button").onclick = () => deleteSaleForm(r); } },
     ];
@@ -877,22 +880,23 @@ const SF = (() => {
         bind: (td, r) => bindEdit(td, r, "price") },
       { id: "first", title: collapse.checked ? "Первая покупка" : "Дата покупки", key: "first_buy_date", filter: "date",
         text: (r) => date(r.first_buy_date), html: (r) => date(r.first_buy_date), bind: (td, r) => bindEdit(td, r, "date") },
-      { id: "market", title: "Маркет покупки", key: "market", cls: "center", filter: "list", options: marketNames,
-        values: (r) => r.markets.map(marketName), text: (r) => r.markets.map(marketName).join(", "),
-        html: (r) => r.markets.map(marketBadge).join(" "), bind: (td, r) => bindMarketEdit(td, r, "buy") },
       { id: "currency", title: "Валюта", key: "currency", filter: true, html: (r) => r.currency,
         bind: (td, r) => bindEdit(td, r, "currency") },
       { id: "price", title: "Текущая цена", key: "price", cls: "num", numeric: true, filter: true,
         html: (r) => r.price_stale
           ? `<span class="stale" title="Цена устарела: снята ${esc(dateTime(r.price_at))}. Обновится при ближайшем сборе цен (раз в 6 часов)">${money(r.price, r.currency)} ⏱</span>`
-          : `<span title="Лучший ордер на покупку, снят ${esc(dateTime(r.price_at))}">${money(r.price, r.currency)}</span>` },
-      { id: "pct_avg", title: collapse.checked ? "% к средней" : "% к цене покупки", key: "pct_avg", cls: "num", numeric: true, filter: true, html: (r) => pct(r.pct_avg) },
+          : `<span title="${isExternal(r.market) ? "Лучший ордер на покупку в Steam" : "Лучший ордер на покупку"}, снят ${esc(dateTime(r.price_at))}">${money(r.price, r.currency)}</span>` },
+      { id: "pct_avg", title: collapse.checked ? "% к средней" : "% к цене покупки", key: "pct_avg", cls: "num", numeric: true, filter: true,
+        html: (r) => isExternal(r.market) ? `<span class="muted dash-tip" title="${esc(EXTERNAL_PCT_TIP)}">—</span>` : pct(r.pct_avg) },
       { id: "pct_1d", title: "% сутки", key: "pct_1d", cls: "num", numeric: true, filter: true, html: (r) => pct(r.pct_1d) },
       { id: "pct_7d", title: "% неделя", key: "pct_7d", cls: "num", numeric: true, filter: true, html: (r) => pct(r.pct_7d) },
       { id: "pct_30d", title: "% месяц", key: "pct_30d", cls: "num", numeric: true, filter: true, html: (r) => pct(r.pct_30d) },
       { id: "account", title: "Аккаунт", key: "account", filter: "list", options: accountNames,
         values: (r) => r.account_id != null ? [r.account] : r.accounts.map((a) => a.name), html: (r) => esc(r.account),
         bind: (td, r) => bindEdit(td, r, "account_id") },
+      { id: "market", title: "Маркет покупки", key: "market", cls: "center", filter: "list", options: marketNames,
+        values: (r) => r.markets.map(marketName), text: (r) => r.markets.map(marketName).join(", "),
+        html: (r) => r.markets.map(marketBadge).join(" "), bind: (td, r) => bindMarketEdit(td, r, "buy") },
       { id: "comment", title: "Комментарий", key: "comment", cls: "comment", filter: true,
         html: (r) => collapse.checked ? esc(r.comment)
           : `<span class="comment-edit ${r.comment ? "" : "empty"}" tabindex="0">${esc(r.comment)}</span>`,
@@ -900,7 +904,7 @@ const SF = (() => {
       // «ID позиции» — номер строки; у объединённых строк его нет, колонка скрыта.
       ...(collapse.checked ? [] : [{ id: "position_no", title: "ID позиции", key: "position_no", cls: "num center", numeric: true,
         filter: true, html: (r) => r.position_no ?? "" }]),
-      { id: "actions", title: "", cls: "actions", sortable: false,
+      { id: "actions", title: "", cls: "actions sticky-r", sortable: false,
         html: () => collapse.checked ? "" : '<button class="small" data-a="sell">Продано</button><button class="small" data-a="move">Перенести</button>'
           + `<button class="small danger icon-btn" data-a="remove" title="Удалить позицию" aria-label="Удалить позицию">${TRASH_ICON}</button>`,
         bind: (td, r) => {
@@ -1310,7 +1314,7 @@ const SF = (() => {
         html: (r) => esc(r.account), bind: (td, r) => bindOrderEdit(td, r, "account_id") },
       { id: "comment", title: "Комментарий", key: "comment", cls: "comment", filter: true, html: (r) => esc(r.comment),
         bind: (td, r) => bindOrderEdit(td, r, "comment") },
-      { id: "actions", title: "", cls: "actions", sortable: false,
+      { id: "actions", title: "", cls: "actions sticky-r", sortable: false,
         html: () => '<button class="small" data-a="all">Куплено всё</button><button class="small" data-a="part">Частично</button>'
           + `<button class="small danger icon-btn" data-a="remove" title="Убрать ордер" aria-label="Убрать ордер">${TRASH_ICON}</button>`,
         bind: (td, r) => td.querySelectorAll("button").forEach((b) => b.onclick = () => ({

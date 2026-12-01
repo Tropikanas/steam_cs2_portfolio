@@ -190,7 +190,7 @@ Oct 27, 2026 · @Simon
 
 **Валюты сделок на маркетах.** Все 39 валют Steam. Пересчёт в USD — по курсу на дату сделки:
 - 27 валют — по официальному курсу ЦБ РФ (https://www.cbr.ru/currency_base/daily/, машинный формат — https://www.cbr.ru/scripts/XML_daily.asp?date_req=ДД/ММ/ГГГГ): RUB, USD, CNY, UAH, AED, AUD, BRL, CAD, CHF, EUR, GBP, HKD, IDR, INR, JPY, KRW, KZT, NOK, NZD, PLN, QAR, SAR, SGD, THB, TRY, VND, ZAR;
-- 12 валют, которых нет у ЦБ (ARS, CLP, COP, CRC, ILS, KWD, MXN, MYR, PEN, PHP, TWD, UYU), — с investing.com. С сервера investing.com сейчас отвечает 403 (защита Cloudflare); способ получения решается на этапе 2.
+- 12 валют, которых нет у ЦБ (ARS, CLP, COP, CRC, ILS, KWD, MXN, MYR, PEN, PHP, TWD, UYU), — дневное закрытие пары USD/XXX из Yahoo Finance (https://finance.yahoo.com/quote/USDMXN=X/history/ и т. п.; история с 2019 г. и раньше); если Yahoo не ответил или его закрытие дня ошибочное (вне диапазона минимум–максимум дня — у малоторгуемых валют бывает) — fawazahmed0 currency-api (https://github.com/fawazahmed0/exchange-api, история с марта 2024 г.); если нет и там — середина диапазона дня Yahoo; если ничего нет — курс вводится вручную. Курс на дату запоминается в базе; у суммы на сайте подписано, откуда курс. (investing.com с сервера отвечает 403 — защита Cloudflare, поэтому не используется.)
 
 **Контур Steam** (всё, как раньше, — в деньгах Steam):
 - предмет с маркета для Steam — «бесплатный»: «Вложено в текущие позиции» по нему 0, текущая оценка — по цене Steam (без ордеров и истории продаж — 0, не цена покупки);

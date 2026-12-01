@@ -383,6 +383,54 @@ MIGRATIONS: list[str] = [
     ALTER TABLE operations ADD COLUMN market TEXT NOT NULL DEFAULT 'steam';
     ALTER TABLE operations ADD COLUMN deal_currency INTEGER;
     """,
+    # 13: курсы валют, которых нет у ЦБ (для сделок на сторонних маркетах): Yahoo Finance, запасной — fawazahmed0.
+    # Источник курса записи (fx_source) может быть и одним из них — CHECK пересоздаётся вместе с таблицей.
+    """
+    CREATE TABLE fx_other (
+        date     TEXT NOT NULL,
+        currency INTEGER NOT NULL,
+        rate     TEXT NOT NULL,
+        source   TEXT NOT NULL CHECK (source IN ('yahoo', 'fawaz')),
+        PRIMARY KEY (date, currency)
+    );
+    CREATE TABLE operations_new (
+        id               INTEGER PRIMARY KEY,
+        portfolio_id     INTEGER NOT NULL REFERENCES portfolios(id),
+        user_id          INTEGER REFERENCES users(id),
+        kind             TEXT NOT NULL CHECK (kind IN (
+                             'buy', 'sell', 'transfer', 'position_removed',
+                             'order_placed', 'order_changed', 'order_filled', 'order_removed',
+                             'buy_edited', 'buy_deleted', 'sell_edited', 'sell_deleted')),
+        op_date          TEXT NOT NULL,
+        created_at       TEXT NOT NULL,
+        market_hash_name TEXT,
+        account_id       INTEGER REFERENCES accounts(id),
+        to_account_id    INTEGER REFERENCES accounts(id),
+        currency         INTEGER,
+        quantity         INTEGER,
+        price            INTEGER,
+        fx_rate          TEXT,
+        fx_source        TEXT CHECK (fx_source IN ('usd', 'steam', 'cbr', 'manual', 'transfer', 'yahoo', 'fawaz')),
+        order_id         INTEGER REFERENCES operations(id),
+        target_id        INTEGER REFERENCES operations(id),
+        payload          TEXT,
+        comment          TEXT NOT NULL DEFAULT '',
+        cancelled_at     TEXT,
+        position_no      INTEGER,
+        market           TEXT NOT NULL DEFAULT 'steam',
+        deal_currency    INTEGER
+    );
+    INSERT INTO operations_new (id, portfolio_id, user_id, kind, op_date, created_at, market_hash_name, account_id,
+        to_account_id, currency, quantity, price, fx_rate, fx_source, order_id, target_id, payload, comment,
+        cancelled_at, position_no, market, deal_currency)
+    SELECT id, portfolio_id, user_id, kind, op_date, created_at, market_hash_name, account_id,
+        to_account_id, currency, quantity, price, fx_rate, fx_source, order_id, target_id, payload, comment,
+        cancelled_at, position_no, market, deal_currency
+    FROM operations;
+    DROP TABLE operations;
+    ALTER TABLE operations_new RENAME TO operations;
+    CREATE INDEX operations_portfolio ON operations(portfolio_id, op_date);
+    """,
 ]
 
 

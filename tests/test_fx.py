@@ -60,3 +60,66 @@ def test_resolver_without_cbr_currency_raises(conn):
     fx = FxResolver(conn, lambda day: {Currency.RUB: Decimal(70)})
     with pytest.raises(FxUnavailable):
         fx.rate(Currency.UAH, date(2021, 1, 1))
+
+
+# ---------- валюты без курса ЦБ: Yahoo Finance, запасной — fawazahmed0 ----------
+
+def test_parse_yahoo_takes_last_close_not_after_day():
+    from steamfolio.fx import parse_yahoo
+    # пятница 28.11.2025, понедельник 01.12.2025 (метки — полночь UTC, gmtoffset 0)
+    data = {"chart": {"result": [{"meta": {"gmtoffset": 0}, "timestamp": [1764288000, 1764547200],
+                                  "indicators": {"quote": [{"close": [19.61, 19.68]}]}}]}}
+    assert parse_yahoo(data, date(2025, 11, 30)) == Decimal("19.61")  # воскресенье — курс пятницы
+    assert parse_yahoo(data, date(2025, 12, 1)) == Decimal("19.68")
+    assert parse_yahoo(data, date(2025, 11, 27)) is None
+    assert parse_yahoo({"chart": {"result": None}}, date(2025, 12, 1)) is None
+    # ошибочное закрытие вне диапазона дня (как у COP 30.11.2026: 3377 при минимуме 3486)
+    bad = {"chart": {"result": [{"meta": {"gmtoffset": 0}, "timestamp": [1764547200],
+                                 "indicators": {"quote": [{"close": [3377.0], "high": [3514.0], "low": [3486.0]}]}}]}}
+    assert parse_yahoo(bad, date(2025, 12, 1)) is None
+    assert parse_yahoo(bad, date(2025, 12, 1), strict=False) == Decimal("3500.0")
+
+
+def test_other_currency_rate_yahoo_then_fawaz_then_cached(conn):
+    calls = []
+
+    def yahoo(cur, day):
+        calls.append("yahoo")
+        raise FxUnavailable("нет")
+
+    def fawaz(cur, day):
+        calls.append("fawaz")
+        return Decimal("19.6")
+
+    fx = FxResolver(conn, lambda day: pytest.fail("ЦБ не нужен"), (("yahoo", yahoo), ("fawaz", fawaz)))
+    assert fx.real_rate(Currency.MXN, date(2026, 11, 27)) == (Decimal("19.6"), "fawaz")
+    assert fx.real_rate(Currency.MXN, date(2026, 11, 27)) == (Decimal("19.6"), "fawaz")  # из базы
+    assert calls == ["yahoo", "fawaz"]
+    fx2 = FxResolver(conn, lambda day: pytest.fail("ЦБ не нужен"), (("yahoo", lambda c, d: Decimal("3.3")),))
+    assert fx2.real_rate(Currency.ILS, date(2026, 11, 27)) == (Decimal("3.3"), "yahoo")
+
+
+def test_other_currency_rate_missing_everywhere(conn):
+    def fail(cur, day):
+        raise FxUnavailable("нет")
+
+    fx = FxResolver(conn, lambda day: pytest.fail("ЦБ не нужен"), (("yahoo", fail), ("fawaz", fail)))
+    with pytest.raises(FxUnavailable, match="ни в Yahoo, ни в fawazahmed0"):
+        fx.real_rate(Currency.UYU, date(2026, 11, 27))
+
+
+def test_cbr_currency_on_market_still_uses_cbr(conn):
+    fx = FxResolver(conn, lambda day: parse_cbr(CBR_2021_11_15), (("yahoo", lambda c, d: pytest.fail("не нужен")),))
+    rate, source = fx.real_rate(Currency.CNY, date(2021, 11, 15))
+    assert source == "cbr" and rate == Decimal("71.8118") / Decimal("11.2369")
+
+
+def test_market_sale_with_yahoo_rate_is_stored(conn):
+    from steamfolio.journal import Journal, create_account
+    acc = create_account(conn, "A")
+    fx = FxResolver(conn, lambda day: {Currency.RUB: Decimal(80)}, (("yahoo", lambda c, d: Decimal("19.5")),))
+    j = Journal(conn, fx)
+    lot = j.buy("Kilowatt Case", acc, Currency.RUB, 1, 2000, date(2026, 11, 27), market="skinport",
+                deal_currency=Currency.MXN)
+    op = j.op(lot)
+    assert (op.fx_rate, op.fx_source) == (Decimal("19.5"), "yahoo")

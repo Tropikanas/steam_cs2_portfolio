@@ -54,6 +54,7 @@ a:hover { text-decoration: underline; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 th.center, td.center { text-align: center; }  /* «ID позиции» */
 .warn { color: var(--warn); }
+.nowrap { white-space: nowrap; }
 /* Значок маркета: буквы на цветной плашке (цвет — из списка маркетов). */
 .mkt {
   display: inline-block; min-width: 24px; padding: 1px 4px; border-radius: 4px;

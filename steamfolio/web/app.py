@@ -407,12 +407,23 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
             "chart_currencies": stats.chart_currencies(ledger),
             "types": stats.types(conn, ledger, PORTFOLIO_ID),
             "sales": stats.best_operations(ledger, ops),
+            # Внешний контур: график «Total внешние» и валюты сделок; есть ли сделки на маркетах (Total+).
+            "external": stats.external_series(ops),
+            "has_external": bool(stats.external_lots(ops)) or any(
+                op.kind == "sell" and markets.is_external(op.market) for op in ops),
         }
 
     @app.get("/api/stats/series")
     def stats_series(conn: Conn, user: User, currency: str = "TOTAL") -> dict[str, Any]:
+        """TOTAL — позиции, купленные в Steam, в USD; TOTAL_PLUS — и купленные на маркетах; иначе — валюта."""
+        code = currency.upper()
+        cur = None if code in ("TOTAL", "TOTAL_PLUS") else _cur(code)
+        return stats.series(conn, journal(conn, user).ops(), currency=cur, plus=code == "TOTAL_PLUS")
+
+    @app.get("/api/stats/external")
+    def stats_external(conn: Conn, user: User, currency: str = "TOTAL") -> dict[str, Any]:
         cur = None if currency.upper() == "TOTAL" else _cur(currency.upper())
-        return stats.series(conn, journal(conn, user).ops(), currency=cur)
+        return stats.external_series(journal(conn, user).ops(), currency=cur)
 
     # ---------- API: правка и удаление покупок и продаж ----------
     # Изменение и удаление могут вернуть позицию в портфель или поменять дату — цены и историю подтягиваем сразу.

@@ -349,3 +349,32 @@ def test_parse_cbr_dynamic():
       <Record Date="13.11.2021" Id="R01239"><Nominal>1</Nominal><Value>82,3876</Value></Record>
       <Record Date="16.11.2021" Id="R01239"><Nominal>1</Nominal><Value>82,0000</Value></Record></ValCurs>""".encode("cp1251")
     assert parse_cbr_dynamic(xml) == {D("2021-11-13"): Decimal("82.3876"), D("2021-11-16"): Decimal("82.0000")}
+
+
+def test_total_and_total_plus_and_external_line(conn, journal, acc):
+    """Total — только купленное в Steam; Total+ — и с маркетов: вложено 0, без цены — 0."""
+    journal.buy(CASE, acc, RUB, 10, 800, D("2026-09-28"))  # $1.00
+    journal.buy(CASE, acc, RUB, 5, 10000, D("2026-09-28"), market="buff163", deal_currency=Currency.CNY)  # 500 ¥
+    journal.buy(AK, acc, RUB, 1, 50000, D("2026-09-28"), market="csfloat", deal_currency=USD)  # $500, цены нет
+    run_with_prices(conn, "2026-09-28T06:00:00+00:00", {(CASE, USD): 12})
+    now = datetime(2026, 9, 28, 6, tzinfo=UTC)
+    total = stats.series(conn, journal.ops(), now=now)
+    plus = stats.series(conn, journal.ops(), now=now, plus=True)
+    assert [y for _, y in total["value"]] == [1.2] and [y for _, y in total["invested"]] == [1.0]
+    assert [y for _, y in plus["value"]] == [1.8] and [y for _, y in plus["invested"]] == [1.0]
+    assert plus["plus"] is True and total["plus"] is False
+    assert [c["code"] for c in stats.chart_currencies(replay(journal.ops()))] == ["RUB"]
+
+    lot = next(op.id for op in journal.ops() if op.market == "buff163")
+    journal.sell(lot, 5, 200, D("2026-09-29"), market="buff163", deal_currency=USD)  # 5 × $2 = +$10
+    ext = stats.external_series(journal.ops(), now=datetime(2026, 9, 30, tzinfo=UTC))
+    # 28.09: −500 ¥ по ЦБ 8 = −$62.50 и −$500; 29.09: +$10
+    assert [y for _, y in ext["points"]] == [-562.5, -552.5, -552.5]
+    assert [c["code"] for c in ext["currencies"]] == ["USD", "CNY"]
+    cny = stats.external_series(journal.ops(), currency=Currency.CNY, now=datetime(2026, 9, 30, tzinfo=UTC))
+    assert [y for _, y in cny["points"]] == [-500.0, -500.0]
+    # «Лучшие операции» — только внутри контура; сводка — внешний баланс
+    assert [s["sale_market"] for s in stats.best_operations(replay(journal.ops()), journal.ops())] == ["buff163"]
+    summary = stats.summary(conn, replay(journal.ops()))
+    assert (summary["ext_invested_usd"], summary["ext_sold_usd"], summary["ext_balance_usd"]) == (562.5, 10.0, -552.5)
+    assert summary["invested_usd"] == 1.0

@@ -801,10 +801,10 @@ const SF = (() => {
     let table;
 
     const columns = () => closed.checked ? closedColumns() : openColumns();
-    // Прибыль продажи в валюте имеет смысл, только если куплено и продано внутри одного контура (Steam или
-    // сторонние маркеты) и в одной валюте; иначе — прочерк.
+    // Перекрёстная продажа (куплено в Steam — продано на маркете или наоборот): прибыли нет, прочерк.
+    // Внутри контура в разных валютах (на маркетах) — прибыль в USD, % — через USD.
     const DASH = '<span class="muted">—</span>';
-    const comparable = (r) => isExternal(r.buy_market) === isExternal(r.sale_market) && r.buy_currency === r.sale_currency;
+    const comparable = (r) => !r.cross;
     // «Закрытые позиции»: строка на каждую продажу. Количество, цена и дата продажи правятся двойным щелчком.
     const closedColumns = () => [
       { id: "icon", title: "", cls: "icon sticky-1", sortable: false, html: (r) => icon(r.icon) },
@@ -826,7 +826,11 @@ const SF = (() => {
         bind: (td, r) => bindMarketEdit(td, r, "sale") },
       { id: "currency", title: "Валюта", key: "currency", filter: true, html: (r) => r.currency },
       { id: "profit", title: "Прибыль", key: "profit", cls: "num", numeric: true, filter: true,
-        html: (r) => !comparable(r) ? DASH : `<span class="${r.profit > 0 ? "up" : r.profit < 0 ? "down" : ""}" title="В USD по курсам дат: ${money(r.profit_usd, "USD")}">${r.profit > 0 ? "+" : ""}${money(r.profit, r.sale_currency)}</span>` },
+        html: (r) => {
+          if (!comparable(r)) return DASH;
+          const v = r.profit != null ? r.profit : r.profit_usd, cur = r.profit != null ? r.sale_currency : "USD";
+          return `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}" title="${r.profit != null ? "В USD по курсам дат: " + money(r.profit_usd, "USD") : "Куплено и продано в разных валютах — в USD по курсам дат"}">${v > 0 ? "+" : ""}${money(v, cur)}</span>`;
+        } },
       { id: "profit_pct", title: "% прибыли", key: "profit_pct", cls: "num", numeric: true, filter: true, html: (r) => comparable(r) ? pct(r.profit_pct) : DASH },
       { id: "annual_pct", title: "% годовых", key: "annual_pct", cls: "num", numeric: true, filter: true,
         html: (r) => comparable(r) ? `<span title="За ${num(r.days, 0)} дн. владения">${pct(r.annual_pct)}</span>` : DASH },
@@ -1642,12 +1646,19 @@ const SF = (() => {
       nav = pannable ? { first, last, span, clampEnd, fmtDay } : null;
       el("line-nav").classList.toggle("hidden", !nav);
       if (nav) moveWindow(end);
-      const scope = chartCurrency === "TOTAL"
-        ? "Отражены все позиции. Текущая оценка портфеля взята по лучшему ордеру на покупку на ТП Steam (в USD). "
+      const total = chartCurrency === "TOTAL" || chartCurrency === "TOTAL_PLUS";
+      // Total и Total+ — подписи под графиком (Total+ есть, если были сделки на сторонних маркетах).
+      const totals = data.has_external
+        ? "Total — график учитывает все позиции, купленные в Steam.\n"
+          + "Total+ — график учитывает все позиции, купленные в Steam, а также позиции, купленные на внешних маркетах.\n"
+        : "";
+      const scope = total
+        ? totals + "Текущая оценка портфеля взята по лучшему ордеру на покупку на ТП Steam (в USD). "
           + "«Вложено в текущие позиции» и «Реализованная прибыль/убыток» берутся с графиков конкретных валют посредством пересчёта этих валют в USD по курсу на конкретные даты."
-        : `Отражены только позиции с валютой ${cur}. Текущая оценка портфеля взята по лучшему ордеру на покупку на ТП Steam (в валюте ${cur}).`;
+          + (chartCurrency === "TOTAL_PLUS" ? " Купленное на внешних маркетах для Steam «бесплатно»: вложено в него 0, а без цены в Steam оно оценивается в 0." : "")
+        : `Отражены только позиции с валютой ${cur}${data.has_external ? ", купленные в Steam" : ""}. Текущая оценка портфеля взята по лучшему ордеру на покупку на ТП Steam (в валюте ${cur}).`;
       el("line-note").textContent = !datasets.length
-        ? (chartCurrency === "TOTAL" ? "Данных пока нет — внесите покупки на вкладке «Портфолио»." : `Позиций в ${cur} нет.`)
+        ? (total ? "Данных пока нет — внесите покупки на вкладке «Портфолио»." : `Позиций в ${cur} нет.`)
         : scope + "\nРеализованная прибыль/убыток + Текущая оценка портфеля дают общую оценку портфеля на текущий момент, "
           + "которая может быть больше или меньше суммы вложенных средств (линия «Вложено в текущие позиции»).";
     }
@@ -1773,10 +1784,12 @@ const SF = (() => {
       // Без флажка «Все продажи» — ТОП-10 по выбранному показателю.
       const rows = el("best-all").checked ? all : all.slice(0, 10);
       el("best").innerHTML = !rows.length ? '<div class="empty-state">Продаж пока нет</div>'
-        : `<table><thead><tr><th>#</th><th>Предмет</th><th>Дата покупки</th><th>Дата продажи</th><th class="num">Кол-во</th><th class="num">Прибыль, $</th><th class="num">Прибыль, %</th><th class="num">Прибыль, % годовых</th><th class="num">Срок, мес.</th></tr></thead><tbody>
-          ${rows.map((s, i) => `<tr><td class="muted">${i + 1}</td><td class="name">${esc(s.item)}<span class="type">${money(s.profit, s.currency)} в валюте строки</span></td>
+        : `<table><thead><tr><th>#</th><th>Предмет</th><th>Дата покупки</th><th>Дата продажи</th><th class="num">Кол-во</th><th class="num">Прибыль, $</th><th class="num">Прибыль, %</th><th class="num">Прибыль, % годовых</th><th class="num">Срок, мес.</th><th class="center">Маркет</th></tr></thead><tbody>
+          ${rows.map((s, i) => `<tr><td class="muted">${i + 1}</td><td class="name">${esc(s.item)}${s.profit != null ? `<span class="type">${money(s.profit, s.currency)} в валюте ${isExternal(s.sale_market) ? "сделки" : "строки"}</span>` : ""}</td>
             <td>${s.first_buy_date ? date(s.first_buy_date) : "—"}</td><td>${date(s.date)}</td><td class="num">${num(s.quantity, 0)}</td><td class="num">${signed(s.profit_usd)}</td><td class="num">${pct(s.profit_pct)}</td>
-            <td class="num"><span title="За ${num(s.days, 0)} дн. владения">${pct(s.annual_pct)}</span></td><td class="num">${num(s.months, 1)}</td></tr>`).join("")}
+            <td class="num"><span title="За ${num(s.days, 0)} дн. владения">${pct(s.annual_pct)}</span></td><td class="num">${num(s.months, 1)}</td>
+            <td class="center nowrap">${s.buy_market === s.sale_market ? marketBadge(s.sale_market)
+              : `${marketBadge(s.buy_market)} → ${marketBadge(s.sale_market)}`}</td></tr>`).join("")}
           </tbody></table>`;
     }
 
@@ -1784,15 +1797,79 @@ const SF = (() => {
       data = await api("GET", "/api/stats");
       renderSummary();
       // В списке только валюты, которые есть в портфеле, — по убыванию вложенного.
-      const codes = data.chart_currencies.map((c) => c.code);
+      const codes = [...(data.has_external ? ["TOTAL_PLUS"] : []), ...data.chart_currencies.map((c) => c.code)];
       if (!codes.includes(chartCurrency)) chartCurrency = "TOTAL";
       el("chart-currency").innerHTML = '<option value="TOTAL">Total</option>'
+        + (data.has_external ? '<option value="TOTAL_PLUS">Total+</option>' : "")
         + data.chart_currencies.map((c) => `<option value="${esc(c.code)}">${esc(c.code)}, ${esc(c.symbol)}</option>`).join("");
       el("chart-currency").value = chartCurrency;
       if (chartCurrency === "TOTAL") renderLine(); else await loadSeries();
+      if (data.has_external && extCurrency !== "TOTAL" && data.external.currencies.some((c) => c.code === extCurrency))
+        data.external = await api("GET", `/api/stats/external?currency=${extCurrency}`);
+      renderExternal();
       renderPie();
       renderBest();
     }
+
+    // ---------- внешний контур: «Прибыль/убыток от сделок на внешних маркетах» ----------
+    let extCurrency = store.get("stats.ext_currency", "TOTAL");
+    let extChart;
+    const EXTERNAL = "#8f5bff";
+
+    function renderExternal() {
+      el("ext-panel").classList.toggle("hidden", !data.has_external);
+      if (!data.has_external) return;
+      const ext = data.external;
+      const sel = el("ext-currency");
+      sel.innerHTML = '<option value="TOTAL">Total внешние</option>'
+        + ext.currencies.map((c) => `<option value="${esc(c.code)}">${esc(c.code)}, ${esc(c.symbol)}</option>`).join("");
+      if (![...sel.options].some((o) => o.value === extCurrency)) extCurrency = "TOTAL";
+      sel.value = extCurrency;
+      const cur = ext.currency || "USD";
+      const points = ext.points.map(([x, y]) => ({ x, y }));
+      const fmtDay = (ms) => new Date(ms).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", year: "2-digit" });
+      const last = points.length ? points[points.length - 1].y : 0;
+      if (extChart) extChart.destroy();
+      extChart = new Chart(el("ext-line"), {
+        type: "line",
+        data: { datasets: [{
+          label: "Прибыль/убыток от сделок на внешних маркетах", data: points,
+          borderColor: EXTERNAL, backgroundColor: alpha(EXTERNAL, 0.15), fill: "origin", tension: 0, borderWidth: 2,
+          pointRadius: points.length === 1 ? 4 : 0, pointHoverRadius: 3, pointBackgroundColor: EXTERNAL,
+        }] },
+        options: {
+          maintainAspectRatio: false, animation: false, parsing: false,
+          interaction: { mode: "nearest", axis: "x", intersect: false },
+          scales: {
+            x: { type: "linear", ticks: { callback: fmtDay, maxTicksLimit: 8 }, grid: { display: false } },
+            y: { ticks: { callback: (v) => cur === "USD" ? "$" + num(v, 0) : `${num(v, 0)} ${SIGN[cur] || cur}` } },
+          },
+          plugins: {
+            legend: { labels: { usePointStyle: true, pointStyleWidth: 26,
+              generateLabels: (chart) => Chart.defaults.plugins.legend.labels.generateLabels(chart).map((item) =>
+                ({ ...item, pointStyle: "line", fillStyle: "transparent", strokeStyle: EXTERNAL, lineWidth: 2.5 })) } },
+            tooltip: { callbacks: {
+              title: (items) => dateTime(new Date(items[0].parsed.x).toISOString()),
+              label: (c) => `${c.dataset.label}: ${money(c.parsed.y, cur)}`,
+            } },
+          },
+        },
+      });
+      el("ext-note").textContent = (extCurrency === "TOTAL"
+        ? "Total внешние — все сделки на внешних маркетах в USD по курсу на дату сделки (ЦБ РФ; валюты без курса ЦБ — Yahoo Finance или fawazahmed0)."
+        : `Только сделки в валюте ${cur}.`)
+        + "\nЛиния опускается на каждую покупку на внешнем маркете и поднимается на каждую продажу на нём (в том числе предметов, купленных в Steam). "
+        + `Сейчас: ${money(last, cur)} — ${last >= 0 ? "продано на маркетах больше, чем куплено" : "куплено на маркетах больше, чем продано"}.`;
+    }
+
+    el("ext-currency").onchange = async (e) => {
+      extCurrency = e.target.value;
+      store.set("stats.ext_currency", extCurrency);
+      try {
+        data.external = await api("GET", `/api/stats/external?currency=${extCurrency}`);  // валюты в ответе — все
+      } catch (err) { toast(err.message, true); }
+      renderExternal();
+    };
 
     document.querySelectorAll("#period button").forEach((b) => b.onclick = () => {
       period = +b.dataset.days;

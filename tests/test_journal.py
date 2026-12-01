@@ -472,3 +472,36 @@ def test_market_lot_moves_to_other_account_with_its_market(journal, acc, acc2):
     transfer = journal.transfer(lot, acc2, 1)
     arrival = next(op for op in journal.ops() if op.kind == "buy" and op.target_id == transfer)
     assert (arrival.market, arrival.deal_currency, arrival.fx_rate) == ("youpin898", CNY, 8)
+
+
+def test_contours_steam_and_external(journal, acc):
+    """Контур Steam и внешний: курс Steam RUB 80, ЦБ — 81, CNY 7 / 8 (FakeFx)."""
+    a = journal.buy(CASE, acc, RUB, 2, 8000, D("2026-01-10"))  # Steam: $2.00
+    b = journal.buy(CASE, acc, RUB, 1, 7000, D("2026-01-10"), market="buff163", deal_currency=CNY)  # 70 ¥ = $8.75
+    journal.sell(a, 1, 12000, D("2026-02-01"))  # Steam → Steam: выручка $1.50, прибыль $0.50
+    journal.sell(a, 1, 300, D("2026-02-01"), market="csfloat", deal_currency=USD)  # Steam → маркет за $3
+    journal.sell(b, 1, 16000, D("2026-02-01"))  # маркет → Steam: вся выручка $2.00 — прибыль Steam
+    ledger = journal.ledger()
+    assert ledger.invested_usd == 200 and ledger.sold_usd == 350
+    assert ledger.profit_usd == 50 - 100 + 200  # минус цена покупки проданного на маркет
+    assert ledger.ext_invested_usd == 875 and ledger.ext_sold_usd == 300
+    s1, s2, s3 = ledger.sales
+    assert (s1.cross, s2.cross, s3.cross) == (False, True, True)
+    assert (s2.steam_profit_usd, s2.steam_profit, s3.steam_profit_usd, s3.steam_profit) == (-100, -8000, 200, 16000)
+
+
+def test_market_to_market_in_other_currency_profit_via_usd(journal, acc):
+    lot = journal.buy(CASE, acc, RUB, 2, 7000, D("2026-01-10"), market="buff163", deal_currency=CNY)  # $8.75 за шт.
+    journal.sell(lot, 1, 1000, D("2026-02-01"), market="csfloat", deal_currency=USD)  # $10
+    [s] = journal.ledger().sales
+    assert not s.cross and not s.same_currency and s.steam_profit_usd == 0
+    assert s.profit_usd == 125 and round(s.profit_pct, 4) == Decimal("14.2857")
+    ledger = journal.ledger()
+    assert ledger.profit_usd == 0 and ledger.ext_invested_usd == 1750 and ledger.ext_sold_usd == 1000
+
+
+def test_transfer_of_market_lot_does_not_count_twice(journal, acc, acc2):
+    lot = journal.buy(CASE, acc, RUB, 4, 7000, D("2026-01-10"), market="buff163", deal_currency=CNY)
+    journal.transfer(lot, acc2, 1)
+    ledger = journal.ledger()
+    assert ledger.ext_invested_usd == 3500 and ledger.invested_usd == 0

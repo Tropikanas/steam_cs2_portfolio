@@ -134,6 +134,12 @@ class Position:
     first_buy_date: date | None = None  # дата покупки
     bought: int = 0  # сколько куплено этой покупкой
     exited: bool = False  # было продано или перенесено
+    market: str = "steam"  # где куплено: на стороннем маркете cost — в валюте сделки (price_currency), реальные деньги
+    price_currency: Currency | None = None
+
+    @property
+    def external(self) -> bool:
+        return self.market != "steam"
 
     @property
     def avg_price(self) -> Decimal | None:
@@ -159,6 +165,24 @@ class Sale:
     profit_pct: Decimal  # цена продажи / цена покупки − 1, в процентах
     months: Decimal  # от даты покупки до продажи
     first_buy_date: date | None = None
+    buy_market: str = "steam"
+    sale_market: str = "steam"
+    buy_currency: Currency | None = None  # валюта цены покупки (на маркете — валюта сделки)
+    sale_currency: Currency | None = None  # валюта цены продажи
+    # Вклад в реализованную прибыль контура Steam (в USD и в валюте строки): куплено и продано в Steam — прибыль;
+    # куплено на маркете, продано в Steam — вся выручка («бесплатный» предмет); куплено в Steam, продано на
+    # маркете — минус цена покупки (выручка ушла во внешний контур); куплено и продано на маркетах — 0.
+    steam_profit_usd: Decimal = Decimal(0)
+    steam_profit: Decimal = Decimal(0)
+
+    @property
+    def cross(self) -> bool:
+        """Куплено в одном контуре (Steam или сторонние маркеты), продано в другом."""
+        return (self.buy_market != "steam") != (self.sale_market != "steam")
+
+    @property
+    def same_currency(self) -> bool:
+        return self.buy_currency == self.sale_currency
 
     @property
     def days_held(self) -> int:
@@ -182,9 +206,13 @@ class Ledger:
     positions: dict[RowKey, Position] = field(default_factory=dict)
     sales: list[Sale] = field(default_factory=list)
     violations: list[Violation] = field(default_factory=list)
-    invested_usd: Decimal = Decimal(0)  # все покупки по курсу на дату покупки
-    sold_usd: Decimal = Decimal(0)  # все продажи по курсу на дату продажи
-    profit_usd: Decimal = Decimal(0)  # сумма прибыли по всем продажам
+    # Контур Steam (деньги Steam): покупки в Steam, продажи в Steam, реализованная прибыль по правилам Sale.
+    invested_usd: Decimal = Decimal(0)  # все покупки в Steam по курсу на дату покупки
+    sold_usd: Decimal = Decimal(0)  # все продажи в Steam по курсу на дату продажи
+    profit_usd: Decimal = Decimal(0)  # реализованная прибыль контура Steam (Sale.steam_profit_usd)
+    # Внешний контур (реальные деньги, курс ЦБ и др. на дату сделки): все покупки и продажи на сторонних маркетах.
+    ext_invested_usd: Decimal = Decimal(0)
+    ext_sold_usd: Decimal = Decimal(0)
     lots: dict[int, RowKey] = field(default_factory=dict)  # id покупки → её строка
 
     @property
@@ -320,8 +348,12 @@ def _buy(ledger: Ledger, op: Op) -> None:
     amount = Decimal(op.quantity * op.price)
     amount_usd = amount / op.fx_rate
     ledger.lots[op.id] = key
-    ledger.positions[key] = Position(key, op.quantity, amount, amount_usd, op.op_date, op.quantity)
-    ledger.invested_usd += amount_usd
+    ledger.positions[key] = Position(key, op.quantity, amount, amount_usd, op.op_date, op.quantity,
+                                     market=op.market, price_currency=op.price_currency)
+    if op.market == "steam":
+        ledger.invested_usd += amount_usd
+    elif not is_transfer_buy(op):  # привезённое переносом уже куплено исходной строкой
+        ledger.ext_invested_usd += amount_usd
 
 
 def _source(ledger: Ledger, op: Op, what: str) -> Position | None:
@@ -343,7 +375,8 @@ def _transfer(ledger: Ledger, op: Op) -> None:
     if src is None:
         return
     avg, avg_usd = src.avg_price, src.avg_price_usd
-    ledger.invested_usd -= avg_usd * op.quantity
+    if not src.external:
+        ledger.invested_usd -= avg_usd * op.quantity
     _take_out(src, op.quantity, avg, avg_usd)
 
 
@@ -363,8 +396,24 @@ def _sell(ledger: Ledger, op: Op) -> None:
         return
     avg, avg_usd = pos.avg_price, pos.avg_price_usd
     revenue_usd = Decimal(op.quantity * op.price) / op.fx_rate
-    profit = (op.price - avg) * op.quantity
+    sale_currency = op.price_currency
+    same_currency = sale_currency == pos.price_currency
+    profit = (op.price - avg) * op.quantity if same_currency else Decimal(0)
     profit_usd = revenue_usd - avg_usd * op.quantity
+    if same_currency:
+        profit_pct = (op.price / avg - 1) * 100 if avg else Decimal(0)
+    else:  # куплено и продано в разных валютах — доходность через USD
+        cost_usd = avg_usd * op.quantity
+        profit_pct = (revenue_usd / cost_usd - 1) * 100 if cost_usd else Decimal(0)
+    bought_ext, sold_ext = pos.external, op.market != "steam"
+    if not bought_ext and not sold_ext:
+        steam_profit_usd, steam_profit = profit_usd, profit
+    elif bought_ext and not sold_ext:
+        steam_profit_usd, steam_profit = revenue_usd, Decimal(op.quantity * op.price)
+    elif not bought_ext:
+        steam_profit_usd, steam_profit = -avg_usd * op.quantity, -avg * op.quantity
+    else:
+        steam_profit_usd = steam_profit = Decimal(0)
     days = Decimal((op.op_date - pos.first_buy_date).days)
     ledger.sales.append(
         Sale(
@@ -378,13 +427,22 @@ def _sell(ledger: Ledger, op: Op) -> None:
             revenue_usd=revenue_usd,
             profit=profit,
             profit_usd=profit_usd,
-            profit_pct=(op.price / avg - 1) * 100 if avg else Decimal(0),
+            profit_pct=profit_pct,
             months=(days / DAYS_PER_MONTH).quantize(Decimal("0.1"), ROUND_HALF_UP),
             first_buy_date=pos.first_buy_date,
+            buy_market=pos.market,
+            sale_market=op.market,
+            buy_currency=pos.price_currency,
+            sale_currency=sale_currency,
+            steam_profit_usd=steam_profit_usd,
+            steam_profit=steam_profit,
         )
     )
-    ledger.sold_usd += revenue_usd
-    ledger.profit_usd += profit_usd
+    if sold_ext:
+        ledger.ext_sold_usd += revenue_usd
+    else:
+        ledger.sold_usd += revenue_usd
+    ledger.profit_usd += steam_profit_usd
     _take_out(pos, op.quantity, avg, avg_usd)
 
 

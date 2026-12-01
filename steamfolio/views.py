@@ -117,8 +117,7 @@ def portfolio(
 
     def deal(p: Position) -> tuple[str, Currency]:
         """Где куплена строка и в какой валюте её цена покупки."""
-        op = lots.get(p.key.lot)
-        return (op.market, op.price_currency) if op else (markets.STEAM, p.key.currency)
+        return p.market, p.price_currency or p.key.currency
 
     if collapse:
         # Купленное в Steam и на сторонних маркетах не смешивается; на маркетах — ещё и по валюте сделки.
@@ -184,13 +183,16 @@ def portfolio(
         # Есть ли у строки продажи («Закрытые позиции») — перед правкой покупки сайт переспросит.
         row["has_sales"] = not collapse and first.key.lot in sold_lots
         if quantity:
-            invested += cost_usd
+            # Контур Steam: купленное на маркете для Steam «бесплатно» — вложено 0, без цены оценка 0.
+            if not external:
+                invested += cost_usd
             price_usd, _ = prices.latest(name, Currency.USD)
             if price_usd is None and price is not None and (currency == Currency.USD or currency in rates):
                 price_usd = Decimal(price) / Decimal(str(rates.get(currency, 1)))
             if price_usd is None:
-                unpriced += 1
-                value += cost_usd  # без цены считаем по себестоимости, чтобы не исказить прибыль
+                if not external:
+                    unpriced += 1
+                    value += cost_usd  # без цены считаем по себестоимости, чтобы не исказить прибыль
             else:
                 value += Decimal(price_usd) * quantity
             row["value_usd"] = _units(Decimal(price_usd) * quantity) if price_usd is not None else None
@@ -267,8 +269,8 @@ def sales(conn: sqlite3.Connection, ledger: Ledger, portfolio_id: int = 1, ops: 
             "sale_date": s.op_date.isoformat(),
             "days": s.days_held,
             "currency": currency.name,
-            "profit": _units(s.profit),
-            "profit_usd": _units(s.profit_usd),
+            "profit": _units(s.profit) if s.same_currency else None,
+            "profit_usd": _units(s.profit_usd),  # при перекрёстной продаже не показывается
             "profit_pct": round(float(s.profit_pct), 2),
             "annual_pct": round(float(s.annual_pct), 2),
             "account": account_names.get(account_id, "?"),
@@ -276,6 +278,8 @@ def sales(conn: sqlite3.Connection, ledger: Ledger, portfolio_id: int = 1, ops: 
             "lot_id": lot,
             "position_no": bought.position_no if bought else None,
             "comment": comment,
+            "cross": s.cross,  # куплено в одном контуре, продано в другом — прибыли нет (прочерк)
+            "same_currency": s.same_currency,
             "buy_market": buy_market,
             "sale_market": sale_market,
             "buy_currency": (bought.price_currency if bought else currency).name,
@@ -285,8 +289,15 @@ def sales(conn: sqlite3.Connection, ledger: Ledger, portfolio_id: int = 1, ops: 
             "buy_date": bought.op_date.isoformat() if bought else None,
         })
     rows.sort(key=lambda r: (r["sale_date"], r["op_id"]), reverse=True)
-    # Та же «Реализованная прибыль/убыток», что на «Статистике».
-    return {"rows": rows, "summary": {"total_profit_usd": _units(ledger.profit_usd)}, "last_update": last_update(conn)}
+    # Та же «Реализованная прибыль/убыток» (контур Steam), что на «Статистике», и баланс внешних маркетов.
+    return {"rows": rows, "summary": {"total_profit_usd": _units(ledger.profit_usd),
+                                      **external_summary(ledger)}, "last_update": last_update(conn)}
+
+
+def external_summary(ledger: Ledger) -> dict[str, Any]:
+    """Внешний контур: вложено и продано на сторонних маркетах, баланс = продано − вложено (USD на даты сделок)."""
+    return {"ext_invested_usd": _units(ledger.ext_invested_usd), "ext_sold_usd": _units(ledger.ext_sold_usd),
+            "ext_balance_usd": _units(ledger.ext_sold_usd - ledger.ext_invested_usd)}
 
 
 def orders(conn: sqlite3.Connection, open_orders: list[Order], portfolio_id: int = 1) -> dict[str, Any]:

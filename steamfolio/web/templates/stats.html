@@ -7,7 +7,7 @@
 <section class="card panel">
   <div class="panel-head">
     <h2>Стоимость портфеля и вложения</h2>
-    <label class="field-inline" title="Total — все операции в USD; валюта — только строки в этой валюте">Валюта
+    <label class="field-inline" title="Total — позиции, купленные в Steam, в USD; Total+ — и купленные на внешних маркетах; валюта — только строки в этой валюте">Валюта
       <select id="chart-currency" aria-label="Валюта графика"><option value="TOTAL">Total</option></select>
     </label>
     <div class="segmented" id="period">
@@ -29,6 +29,17 @@
   <p class="muted small" id="line-note" style="white-space: pre-line"></p>
   <p class="muted small chart-hint">Два щелчка по графику — показать только участок между ними (Esc — отменить первый щелчок).
     <button class="link small hidden" id="zoom-reset">Сбросить выделение</button></p>
+</section>
+
+<section class="card panel hidden" id="ext-panel">
+  <div class="panel-head">
+    <h2>Сделки на внешних маркетах</h2>
+    <label class="field-inline" title="Total внешние — все сделки в USD; валюта — только сделки в этой валюте">Валюта
+      <select id="ext-currency" aria-label="Валюта графика внешних маркетов"><option value="TOTAL">Total внешние</option></select>
+    </label>
+  </div>
+  <div class="chart-box"><canvas id="ext-line" aria-label="График прибыли и убытка от сделок на внешних маркетах"></canvas></div>
+  <p class="muted small" id="ext-note" style="white-space: pre-line"></p>
 </section>
 
 <section class="card panel">

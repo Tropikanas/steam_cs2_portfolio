@@ -218,30 +218,30 @@ const SF = (() => {
     totalInvested: "Сумма инвестиций в Steam за всю историю портфеля по курсу на дату покупки. Учитывает все предметы, которые когда-либо были куплены в Steam, а затем проданы или находятся в портфолио. Не учитывает удалённые покупки и покупки на внешних маркетах.",
     totalSold: "Сумма продаж в Steam за всю историю портфеля по курсу на дату продажи (без исключения объёма вложенных средств). Продажи на внешних маркетах не учитываются.",
     totalProfit: "Разница между суммой продажи всех проданных в Steam предметов в портфеле и суммой их закупки. Купленное на внешних маркетах и проданное в Steam — вся выручка; купленное в Steam и проданное на внешнем маркете — минус цена покупки.",
-    extInvested: "Реальных денег в пересчёте к доллару по курсу ЦБ на дату покупки",
-    extSold: "Реальных денег в пересчёте к доллару по курсу ЦБ на дату продажи",
-    extBalance: "Реальных денег, разница между вложенным и проданным. <Баланс внешних маркетов> + <Текущая стоимость по Steam> × <Коэффициент вывода из Steam> даёт сумму реальных денег как итог инвестирования в Steam",
+    extInvested: "В пересчёте к доллару по курсу ЦБ на дату покупки",
+    extSold: "В пересчёте к доллару по курсу ЦБ на дату продажи",
+    extBalance: "Реальных денег, разница между вложенным и проданным.",
     realTotal: "Баланс внешних маркетов + (Текущая стоимость по Steam + Баланс на аккаунтах Steam) × Коэффициент вывода из Steam. Коэффициент — какая доля денег Steam доходит до вас реальными деньгами при выводе (например, 0,7).",
   };
   const signedUsd = (v) => `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${v > 0 ? "+" : ""}${money(v, "USD")}</span>`;
   // scope — мелкая приписка к названию плитки («по Steam'у»).
   const statTile = (label, value, { tip = "", extra = "", scope = "" } = {}) =>
     `<div class="card stat"><div class="label"><span>${label}</span>${tip ? `<span class="tip-icon" data-tip="${esc(tip)}" tabindex="0" aria-label="${esc(tip)}">?</span>` : ""}</div><div class="value">${value}</div>${scope ? `<div class="scope">${esc(scope)}</div>` : ""}${extra}</div>`;
-  const STEAM_SCOPE = "по Steam'у";
+  const STEAM_SCOPE = "по Steam'у", STEAM_MONEY = "денег Steam", REAL_MONEY = "реальных денег";
   // Текущие позиции: одни и те же три плитки на Портфолио и в Статистике.
   const holdingTiles = (s, unpricedNote) =>
-    statTile("Вложено в текущие позиции", money(s.invested_usd, "USD"), { tip: TIPS.invested, scope: STEAM_SCOPE })
+    statTile("Вложено в текущие позиции", money(s.invested_usd, "USD"), { tip: TIPS.invested, scope: STEAM_MONEY })
     + statTile("Текущая стоимость", money(s.value_usd, "USD"), { tip: TIPS.value, scope: STEAM_SCOPE })
     + statTile(s.profit_usd < 0 ? "Нереализованный убыток" : "Нереализованная прибыль", signedUsd(s.profit_usd),
       { tip: TIPS.unrealized, scope: STEAM_SCOPE, extra: s.unpriced ? `<div class="small muted">${unpricedNote(s.unpriced)}</div>` : "" });
   // Реализованная прибыль/убыток: одна и та же плитка в Статистике и в «Закрытых позициях».
   const realizedTile = (s) => statTile(s.total_profit_usd < 0 ? "Реализованный убыток" : "Реализованная прибыль",
-    signedUsd(s.total_profit_usd), { tip: TIPS.totalProfit, scope: STEAM_SCOPE });
+    signedUsd(s.total_profit_usd), { tip: TIPS.totalProfit, scope: STEAM_MONEY });
   // Внешний контур (реальные деньги): вложено, продано, баланс.
   const extBalanceTile = (s) => statTile("Баланс внешних маркетов", signedUsd(s.ext_balance_usd), { tip: TIPS.extBalance });
   const externalTiles = (s) =>
-    statTile("Вложено на внешних маркетах", money(s.ext_invested_usd, "USD"), { tip: TIPS.extInvested })
-    + statTile("Продано на внешних маркетах", money(s.ext_sold_usd, "USD"), { tip: TIPS.extSold })
+    statTile("Вложено на внешних маркетах", money(s.ext_invested_usd, "USD"), { tip: TIPS.extInvested, scope: REAL_MONEY })
+    + statTile("Продано на внешних маркетах", money(s.ext_sold_usd, "USD"), { tip: TIPS.extSold, scope: REAL_MONEY })
     + extBalanceTile(s);
   const pct = (v) => v == null ? '<span class="muted">—</span>'
     : `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${v > 0 ? "+" : ""}${num(v, 1)}%</span>`;

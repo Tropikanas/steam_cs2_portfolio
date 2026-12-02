@@ -170,7 +170,7 @@ main { padding: 16px; max-width: 1600px; margin: 0 auto; }
 .summary-wrap { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: stretch; }
 .summary-rows { flex: 0 1 auto; min-width: 0; }
 .summary-rows .summary { grid-template-columns: repeat(3, 260px); }
-.summary-side { flex: 0 0 340px; display: flex; margin-bottom: 12px; }
+.summary-side { flex: 0 0 340px; display: flex; margin: 0 0 12px auto; }  /* правый край — как у графика */
 .summary-side .stat { flex: 1; display: flex; flex-direction: column; }
 /* Поля коэффициента и баланса — ниже суммы, через интервал. */
 .real-total-fields { display: flex; flex-direction: column; gap: 10px; margin-top: auto; padding-top: 16px; }

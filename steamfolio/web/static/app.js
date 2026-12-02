@@ -220,7 +220,7 @@ const SF = (() => {
     totalProfit: "Разница между суммой продажи всех проданных в Steam предметов и суммой их закупки (для купленных в Steam берётся цена закупки, для купленных на сторонних маркетах берётся 0, т.к. вложения в реальных деньгах учтены в показателе «Баланс внешних маркетов»).\n\nВ случае покупки предмета в Steam и его продажи на внешнем маркете, из показателя «Реализованная прибыль» вычитается сумма, равная закупке в Steam, поскольку для Steam это реализованный убыток. При этом сумма полученных реальных денег с продажи на внешнем маркете включается в показатель «Баланс внешних маркетов».",
     extInvested: "В пересчёте к доллару по курсу ЦБ на дату покупки",
     extSold: "В пересчёте к доллару по курсу ЦБ на дату продажи",
-    extBalance: "Реальных денег, разница между вложенным и проданным.",
+    extBalance: "Реальных денег, разница между вложенным и проданным на внешних маркетах.",
     realTotal: "Баланс внешних маркетов + (Текущая стоимость по Steam + Баланс на аккаунтах Steam) × Коэффициент вывода из Steam. Коэффициент — какая доля денег Steam доходит до вас реальными деньгами при выводе (например, 0,7).",
   };
   const signedUsd = (v) => `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${v > 0 ? "+" : ""}${money(v, "USD")}</span>`;
@@ -239,8 +239,9 @@ const SF = (() => {
     signedUsd(s.total_profit_usd), { tip: TIPS.totalProfit, scope: STEAM_MONEY });
   // Внешний контур (реальные деньги): вложено, продано, баланс.
   const extBalanceTile = (s) => statTile("Баланс внешних маркетов", signedUsd(s.ext_balance_usd), { tip: TIPS.extBalance, scope: REAL_MONEY });
+  const extInvestedTile = (s) => statTile("Вложено на внешних маркетах", money(s.ext_invested_usd, "USD"), { tip: TIPS.extInvested, scope: REAL_MONEY });
   const externalTiles = (s) =>
-    statTile("Вложено на внешних маркетах", money(s.ext_invested_usd, "USD"), { tip: TIPS.extInvested, scope: REAL_MONEY })
+    extInvestedTile(s)
     + statTile("Продано на внешних маркетах", money(s.ext_sold_usd, "USD"), { tip: TIPS.extSold, scope: REAL_MONEY })
     + extBalanceTile(s);
   const pct = (v) => v == null ? '<span class="muted">—</span>'
@@ -1101,7 +1102,7 @@ const SF = (() => {
       document.getElementById("summary").innerHTML = closed.checked ? realizedTile(s) + extBalanceTile(s)
         : holdingTiles(s, (n) => `без цены: ${n} — учтены по себестоимости`);
       // Под стимовскими плитками «Текущего портфеля» — плитки внешних маркетов.
-      document.getElementById("summary-ext").innerHTML = closed.checked ? "" : externalTiles(s);
+      document.getElementById("summary-ext").innerHTML = closed.checked ? "" : extInvestedTile(s);
       // Продажи всегда построчно — «Объединить строки» к ним не относится.
       collapse.disabled = closed.checked;
       table = makeTable(document.getElementById("table"), columns(), {

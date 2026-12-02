@@ -157,7 +157,7 @@ main { padding: 16px; max-width: 1600px; margin: 0 auto; }
 }
 .tip-icon:hover, .tip-icon:focus { color: var(--text); border-color: var(--text); outline: none; }
 .tip-icon::after {
-  content: attr(data-tip); position: absolute; right: -6px; top: calc(100% + 8px); z-index: 30; text-align: left;
+  content: attr(data-tip); white-space: pre-line; position: absolute; right: -6px; top: calc(100% + 8px); z-index: 30; text-align: left;
   width: 300px; max-width: 80vw; padding: 8px 10px; border-radius: 8px;
   background: var(--text); color: var(--surface); font-size: 12px; line-height: 1.4; font-weight: 400;
   box-shadow: var(--shadow); opacity: 0; visibility: hidden; transition: opacity .12s;

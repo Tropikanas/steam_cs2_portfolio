@@ -238,7 +238,7 @@ const SF = (() => {
   const realizedTile = (s) => statTile(s.total_profit_usd < 0 ? "Реализованный убыток" : "Реализованная прибыль",
     signedUsd(s.total_profit_usd), { tip: TIPS.totalProfit, scope: STEAM_MONEY });
   // Внешний контур (реальные деньги): вложено, продано, баланс.
-  const extBalanceTile = (s) => statTile("Баланс внешних маркетов", signedUsd(s.ext_balance_usd), { tip: TIPS.extBalance });
+  const extBalanceTile = (s) => statTile("Баланс внешних маркетов", signedUsd(s.ext_balance_usd), { tip: TIPS.extBalance, scope: REAL_MONEY });
   const externalTiles = (s) =>
     statTile("Вложено на внешних маркетах", money(s.ext_invested_usd, "USD"), { tip: TIPS.extInvested, scope: REAL_MONEY })
     + statTile("Продано на внешних маркетах", money(s.ext_sold_usd, "USD"), { tip: TIPS.extSold, scope: REAL_MONEY })

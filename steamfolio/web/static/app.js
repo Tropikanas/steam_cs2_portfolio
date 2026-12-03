@@ -1875,8 +1875,7 @@ const SF = (() => {
       // В списке только валюты, которые есть в портфеле, — по убыванию вложенного.
       const codes = [...(data.has_external ? ["TOTAL_PLUS"] : []), ...data.chart_currencies.map((c) => c.code)];
       if (!codes.includes(chartCurrency)) chartCurrency = "TOTAL";
-      el("chart-currency").innerHTML = '<option value="TOTAL">Total</option>'
-        + (data.has_external ? '<option value="TOTAL_PLUS">Total+</option>' : "")
+      el("chart-currency").innerHTML = (data.has_external ? '<option value="TOTAL_PLUS">Total+</option>' : "") + '<option value="TOTAL">Total</option>'
         + data.chart_currencies.map((c) => `<option value="${esc(c.code)}">${esc(c.code)}, ${esc(c.symbol)}</option>`).join("");
       el("chart-currency").value = chartCurrency;
       if (chartCurrency === "TOTAL") renderLine(); else await loadSeries();

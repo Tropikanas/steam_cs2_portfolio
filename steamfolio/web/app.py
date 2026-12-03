@@ -428,7 +428,7 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
     def real_total_save(body: RealTotalIn, conn: Conn, user: User) -> dict[str, Any]:
         """Поля под плашкой «Итог в реальных деньгах»: коэффициент вывода из Steam и баланс на аккаунтах Steam."""
         values = {}
-        for key, raw, low, high in (("coef", body.coef, 0, 2), ("steam_balance_usd", body.steam_balance_usd, 0, 10**9)):
+        for key, raw, low, high in (("coef", body.coef, 0, 1), ("steam_balance_usd", body.steam_balance_usd, 0, 10**9)):
             if raw in (None, ""):
                 values[key] = None
                 continue
@@ -437,7 +437,7 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
             except ValueError as e:
                 raise ApiError("Введите число") from e
             if not low <= value <= high:
-                raise ApiError("Коэффициент — от 0 до 2" if key == "coef" else "Баланс не может быть отрицательным")
+                raise ApiError("Коэффициент — от 0 до 1" if key == "coef" else "Баланс не может быть отрицательным")
             values[key] = value
         db.set_setting(conn, REAL_TOTAL_KEY, values)
         return values

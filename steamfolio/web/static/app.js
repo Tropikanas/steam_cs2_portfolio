@@ -221,7 +221,7 @@ const SF = (() => {
     extInvested: "В пересчёте к доллару по курсу ЦБ на дату покупки",
     extSold: "В пересчёте к доллару по курсу ЦБ на дату продажи",
     extBalance: "Реальных денег, разница между вложенным и проданным на внешних маркетах.",
-    realTotal: "Баланс внешних маркетов + (Текущая стоимость по Steam + Баланс на аккаунтах Steam) × Коэффициент вывода из Steam. Коэффициент — какая доля денег Steam доходит до вас реальными деньгами при выводе (например, 0,7).",
+    realTotal: "Итог в реальных деньгах - это прогнозный итог Вашего инвестирования в Steam.\nСчитается по формуле:\n<Баланс внешних маркетов> + (<Текущая стоимость портфеля по Steam> - <Вложено в текущие позиции денег Steam> + <Баланс на аккаунтах Steam>) × <Коэффициент вывода из Steam>.\n\nКоэффициент — какая доля денег Steam доходит до вас реальными деньгами при выводе (например, 0,7).",
   };
   const signedUsd = (v) => `<span class="${v > 0 ? "up" : v < 0 ? "down" : ""}">${v > 0 ? "+" : ""}${money(v, "USD")}</span>`;
   // scope — мелкая приписка к названию плитки («по Steam'у»).
@@ -1600,16 +1600,24 @@ const SF = (() => {
       // Итог считается сразу при вводе; сохраняется на сервере при выходе из поля или Enter.
       const draw = () => {
         const coef = parseNum(coefEl.value), balance = parseNum(balanceEl.value) || 0;
-        el("real-total-value").innerHTML = coef == null
+        const bad = coef != null && (coef < 0 || coef > 1);
+        coefEl.style.borderColor = bad ? "var(--error)" : "";
+        el("real-total-value").innerHTML = bad ? '<span class="muted small">коэффициент — от 0 до 1</span>' : coef == null
           ? '<span class="muted small">укажите коэффициент</span>'
-          : signedUsd(Math.round((s.ext_balance_usd + (s.value_usd + balance) * coef) * 100) / 100);
+          : signedUsd(Math.round((s.ext_balance_usd + (s.value_usd - s.invested_usd + balance) * coef) * 100) / 100);
       };
       // Сохранения — по очереди: иначе более раннее могло бы прийти на сервер последним и затереть новое.
       const save = () => {
         saving = saving.then(async () => {
           try {
-            data.real_total = await api("POST", "/api/stats/real-total", { coef: coefEl.value, steam_balance_usd: balanceEl.value });
-          } catch (e) { toast(e.message, true); }
+            data.real_total = await api("POST", "/api/stats/real-total", { coef: coefEl.value, steam_balance_usd: balanceEl.value });  // неверное значение сервер не примет
+          } catch (e) {
+            // Вернуть последние сохранённые значения.
+            toast(e.message, true);
+            coefEl.value = fmtInput(data.real_total.coef);
+            balanceEl.value = fmtInput(data.real_total.steam_balance_usd);
+            draw();
+          }
         });
       };
       [coefEl, balanceEl].forEach((inp) => {

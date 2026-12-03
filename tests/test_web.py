@@ -304,7 +304,10 @@ def test_real_total_fields_and_external_tiles(client):
     r = client.post("/api/stats/real-total", json={"coef": "0,7", "steam_balance_usd": "12,5"})
     assert r.status_code == 200 and r.json() == {"coef": 0.7, "steam_balance_usd": 12.5}
     assert client.get("/api/stats").json()["real_total"] == {"coef": 0.7, "steam_balance_usd": 12.5}
-    assert client.post("/api/stats/real-total", json={"coef": "5"}).status_code == 400
+    for coef in ("5", "1,01", "-0,1"):
+        assert client.post("/api/stats/real-total", json={"coef": coef}).status_code == 400
+    for coef in ("0", "1"):
+        assert client.post("/api/stats/real-total", json={"coef": coef}).status_code == 200
     assert client.post("/api/stats/real-total", json={"coef": "0,7", "steam_balance_usd": "-1"}).status_code == 400
     assert client.post("/api/stats/real-total", json={"coef": "abc"}).status_code == 400
     # плитки внешних маркетов — в сводке «Текущего портфеля» и баланс — в «Закрытых позициях»

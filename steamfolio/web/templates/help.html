@@ -29,7 +29,7 @@
           <td class="help-action"><b>Покупка в Steam</b></td>
           <td class="plus">+ цена покупки</td>
           <td class="plus">+ стоимость предмета по лучшему ордеру на покупку в Steam</td>
-          <td>+ (стоимость − цена покупки)</td>
+          <td>+ (текущая стоимость − цена покупки)</td>
           <td class="plus">+ цена покупки</td>
           <td class="none">—</td>
           <td class="none">—</td>
@@ -38,13 +38,13 @@
           <td class="none">—</td>
         </tr>
         <tr>
-          <td class="help-action"><b>Продажа в Steam</b> того, что куплено в Steam</td>
+          <td class="help-action"><b>Продажа в Steam</b><br>того, что куплено в Steam</td>
           <td class="minus">− цена покупки проданного</td>
-          <td class="minus">− стоимость проданного</td>
-          <td>− (стоимость − цена покупки) проданного</td>
+          <td class="minus">− текущая стоимость проданного</td>
+          <td>− (текущая стоимость − цена покупки) проданного</td>
           <td class="none">— <span class="note">(покупка уже учтена)</span></td>
-          <td class="plus">+ выручка (после комиссии Steam)</td>
-          <td>+ (выручка − цена покупки)</td>
+          <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений)</span></td>
+          <td>+ чистая прибыль <span class="note">(сумма продажи минус сумма закупки)</span></td>
           <td class="none">—</td>
           <td class="none">—</td>
           <td class="none">—</td>
@@ -52,8 +52,8 @@
         <tr>
           <td class="help-action"><b>Покупка на внешнем маркете</b></td>
           <td class="none">— <span class="note">(денег Steam не вложено: для Steam предмет бесплатный)</span></td>
-          <td class="plus">+ стоимость предмета по лучшему ордеру в Steam (в USD; без цены — 0)</td>
-          <td class="plus">+ стоимость <span class="note">(вложено 0)</span></td>
+          <td class="plus">+ стоимость предмета по лучшему ордеру на покупку в Steam (в USD; нет ордера, тогда 0)</td>
+          <td class="plus">+ текущая стоимость <span class="note">(вложено 0)</span></td>
           <td class="none">—</td>
           <td class="none">—</td>
           <td class="none">—</td>
@@ -62,37 +62,38 @@
           <td class="minus">− сумма покупки</td>
         </tr>
         <tr>
-          <td class="help-action"><b>Продажа на внешнем маркете</b> того, что куплено на внешнем маркете</td>
+          <td class="help-action"><b>Продажа на внешнем маркете</b><br>того, что куплено на внешнем маркете</td>
           <td class="none">—</td>
-          <td class="minus">− стоимость проданного</td>
-          <td class="minus">− стоимость проданного</td>
+          <td class="minus">− текущая стоимость проданного</td>
+          <td class="minus">− текущая стоимость проданного</td>
           <td class="none">—</td>
           <td class="none">—</td>
           <td class="none">— <span class="note">(сделка целиком в реальных деньгах)</span></td>
           <td class="none">— <span class="note">(покупка уже учтена)</span></td>
-          <td class="plus">+ выручка (после комиссии маркета)</td>
-          <td class="plus">+ выручка</td>
+          <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений)</span></td>
+          <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений)</span></td>
         </tr>
         <tr class="cross">
-          <td class="help-action"><b>Продажа на внешнем маркете</b> того, что куплено в Steam</td>
+          <td class="help-action"><b>Продажа на внешнем маркете</b><br>того, что куплено в Steam</td>
           <td class="minus">− цена покупки проданного</td>
-          <td class="minus">− стоимость проданного</td>
-          <td>− (стоимость − цена покупки) проданного</td>
+          <td class="minus">− текущая стоимость проданного</td>
+          <td>− (текущая стоимость − цена покупки) проданного</td>
           <td class="none">—</td>
           <td class="none">— <span class="note">(продано не в Steam)</span></td>
-          <td class="minus">− цена покупки в Steam <span class="note">(для Steam это реализованный убыток: деньги Steam ушли, а не вернулись)</span></td>
+          <td class="minus">− цена покупки в Steam <span class="note">(для Steam это реализованный убыток: деньги Steam ушли и не вернулись)</span></td>
           <td class="none">—</td>
-          <td class="plus">+ выручка (реальные деньги)</td>
-          <td class="plus">+ выручка</td>
+          <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений в реальных деньгах)</span></td>
+          <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений в реальных деньгах)</span></td>
         </tr>
         <tr class="cross">
-          <td class="help-action"><b>Продажа в Steam</b> того, что куплено на внешнем маркете</td>
+          <td class="help-action"><b>Продажа в Steam</b><br>того, что куплено на внешнем маркете</td>
           <td class="none">— <span class="note">(вложено было 0)</span></td>
-          <td class="minus">− стоимость проданного</td>
-          <td class="minus">− стоимость проданного</td>
+          <td class="minus">− текущая стоимость проданного</td>
+          <td class="minus">− текущая стоимость проданного</td>
           <td class="none">—</td>
-          <td class="plus">+ выручка (после комиссии Steam)</td>
-          <td class="plus">+ вся выручка <span class="note">(цена покупки для Steam — 0)</span></td>
+          <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений)</span></td>
+          <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений)</span>
+            <span class="note">(цена покупки для Steam — 0)</span></td>
           <td class="none">— <span class="note">(покупка уже учтена)</span></td>
           <td class="none">—</td>
           <td class="none">—</td>
@@ -103,6 +104,8 @@
   <p class="muted small">Две последние строки — «перекрёстные» продажи: куплено в одной системе денег, продано в
     другой. В «Закрытых позициях» прибыль и проценты по ним не выводятся (прочерк), в «Лучшие операции» они не
     попадают.</p>
+  <p class="muted small">В случае продажи предполагается, что сумма продажи вносится уже с учётом комиссии
+    Steam/Внешнего маркета, то есть та сумма, которую получили на баланс.</p>
 </section>
 
 <section class="card panel help">

@@ -15,9 +15,10 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Requ
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 from pydantic import BaseModel
 
-from steamfolio import alerts, auth, backup, catalog, collector, db, history, markets, stats, telegram, views
+from steamfolio import alerts, auth, backup, catalog, collector, db, help_texts, history, markets, stats, telegram, views
 from steamfolio.clock import today_msk
 from steamfolio.currencies import NAMES, SYMBOLS, USER_CURRENCIES, Currency
 from steamfolio.fx import FxResolver, FxUnavailable
@@ -154,6 +155,11 @@ class EditIn(BaseModel):
     comment: str | None = None
     market: str | None = None
     deal_currency: str | None = None
+
+
+class HelpIn(BaseModel):
+    texts: dict[str, str] | None = None
+    reset: bool = False
 
 
 class RealTotalIn(BaseModel):
@@ -301,9 +307,23 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
         return templates.TemplateResponse(request, "stats.html", {"tab": "stats", "user": user})
 
     @app.get("/help", response_class=HTMLResponse)
-    def help_page(request: Request, user: User):
-        """«Справка»: как сделки меняют плашки «Статистики» и как строятся графики."""
-        return templates.TemplateResponse(request, "help.html", {"tab": "help", "user": user})
+    def help_page(request: Request, conn: Conn, user: User):
+        """«Справка»: как сделки меняют плашки «Статистики» и как строятся графики. Тексты вокруг таблицы
+        правятся на самой странице (кнопка «Редактировать»)."""
+        raw = help_texts.load(conn)
+        p_class = {"intro": "muted small", "notes": "muted small"}
+        blocks = {k: Markup(help_texts.render(v, p_class.get(k, ""))) for k, v in raw.items()}
+        return templates.TemplateResponse(request, "help.html", {"tab": "help", "user": user, "blocks": blocks, "raw": raw})
+
+    @app.post("/api/help")
+    def help_save(body: HelpIn, conn: Conn, user: User) -> dict[str, Any]:
+        """Сохранить тексты справки (reset — вернуть исходные)."""
+        if body.reset:
+            return {"texts": help_texts.reset(conn)}
+        try:
+            return {"texts": help_texts.save(conn, body.texts or {})}
+        except ValueError as e:
+            raise ApiError(str(e)) from e
 
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, user: User):

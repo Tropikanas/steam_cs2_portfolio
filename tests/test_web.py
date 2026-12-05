@@ -325,3 +325,25 @@ def test_help_page(client):
     assert page.status_code == 200
     assert page.text.count("<tr>") + page.text.count('<tr class="cross">') == 7  # заголовок и 6 действий
     assert "Всего продано на ТП Steam" in page.text and 'href="/help"' in page.text
+
+
+def test_help_texts_edit_and_reset(client):
+    from steamfolio import help_texts
+    login(client)
+    page = client.get("/help").text
+    assert "<b>деньги Steam</b>" in page and '<ul class="help-list">' in page
+    r = client.post("/api/help", json={"texts": {"other": "Новый абзац с **жирным** и <script>x</script>\n\n- пункт 1\n- пункт 2"}})
+    assert r.status_code == 200
+    page = client.get("/help").text
+    assert "Новый абзац с <b>жирным</b> и &lt;script&gt;x&lt;/script&gt;" in page  # HTML не проходит
+    assert "<li>пункт 1</li><li>пункт 2</li>" in page
+    assert "Перенос на другой аккаунт" not in page.split('data-help-block="other"')[1].split("</div>")[0]
+    # остальные блоки не тронуты — исходный текст
+    assert r.json()["texts"]["charts"] == help_texts.DEFAULTS["charts"][1]
+    assert client.post("/api/help", json={"texts": {"nope": "x"}}).status_code == 400
+    assert client.post("/api/help", json={"reset": True}).json()["texts"]["other"] == help_texts.DEFAULTS["other"][1]
+
+
+def test_help_render():
+    from steamfolio.help_texts import render
+    assert render("a\nb\n\n- x\n  y\n- z", "muted") == '<p class="muted">a<br>b</p>\n<ul class="help-list"><li>x y</li><li>z</li></ul>'

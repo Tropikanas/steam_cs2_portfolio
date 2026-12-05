@@ -2057,5 +2057,63 @@ const SF = (() => {
     loadMeta().then(load).catch((e) => toast(e.message, true));
   }
 
-  return { portfolioPage, ordersPage, statsPage, settingsPage };
+  // ---------- вкладка «Справка» ----------
+  // Тексты вокруг таблицы правятся на месте: «Редактировать» превращает каждый блок в поле с его разметкой
+  // (пустая строка — абзац, «- » — пункт списка, **жирный**); «Сохранить» пишет на сервер и перерисовывает страницу.
+  function helpPage() {
+    const el = (id) => document.getElementById(id);
+    const blocks = [...document.querySelectorAll("[data-help-block]")];
+    let texts = JSON.parse(el("help-data").textContent);
+    let editing = false;
+    const controls = ["help-edit-hint", "help-reset", "help-cancel", "help-save"];
+    const shown = {};  // блок → его HTML до правки (для «Отмены»)
+
+    function setMode(on) {
+      editing = on;
+      el("help-edit").classList.toggle("hidden", on);
+      controls.forEach((id) => el(id).classList.toggle("hidden", !on));
+      blocks.forEach((b) => {
+        const key = b.dataset.helpBlock;
+        if (on) {
+          shown[key] = b.innerHTML;
+          const area = document.createElement("textarea");
+          area.className = "help-editor";
+          area.value = texts[key] || "";
+          area.rows = Math.max(4, area.value.split("\n").length + 2);
+          b.replaceChildren(area);
+        } else {
+          b.innerHTML = shown[key];
+        }
+      });
+      // Не уйти со страницы с несохранённой правкой.
+      window.onbeforeunload = on ? () => true : null;
+    }
+
+    async function send(body, done) {
+      ["help-save", "help-reset"].forEach((id) => { el(id).disabled = true; });
+      try {
+        await api("POST", "/api/help", body);
+        window.onbeforeunload = null;
+        toast(done);
+        location.reload();  // тексты рендерит сервер
+      } catch (e) {
+        toast(e.message, true);
+        ["help-save", "help-reset"].forEach((id) => { el(id).disabled = false; });
+      }
+    }
+
+    el("help-edit").onclick = () => setMode(true);
+    el("help-cancel").onclick = () => setMode(false);
+    el("help-save").onclick = () => send({
+      texts: Object.fromEntries(blocks.map((b) => [b.dataset.helpBlock, b.querySelector("textarea").value])),
+    }, "Справка сохранена");
+    el("help-reset").onclick = async () => {
+      if (await confirmDialog("Вернуть исходный текст справки?", "Все правки текста справки будут удалены, вернётся исходный текст.", "Вернуть")) {
+        send({ reset: true }, "Исходный текст справки возвращён");
+      }
+    };
+    loadMeta().catch(() => {});  // «Цены обновлены» в шапке
+  }
+
+  return { portfolioPage, ordersPage, statsPage, settingsPage, helpPage };
 })();

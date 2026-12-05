@@ -213,7 +213,7 @@ const SF = (() => {
   // Плитки сводки (Портфолио, Ордера, Статистика): одинаковый размер, подсказка при наведении.
   const TIPS = {
     invested: "Сумма инвестиций в предметы, находящиеся в данный момент в портфолио по курсу на дату покупки. Купленное на внешних маркетах за реальные деньги здесь не учитывается и включено в показатель «Вложено на внешних маркетах».",
-    value: "Текущая стоимость всех предметов, находящихся в данный момент в портфолио по текущему курсу (берётся по наивысшему ордеру на покупку на ТП Steam). Учитывает также предметы, купленные на внешних маркетах.",
+    value: "Текущая стоимость всех предметов, находящихся в данный момент в портфолио по текущему курсу (берётся по наивысшему ордеру на покупку на ТП Steam). Учитывает также предметы, купленные на внешних маркетах. Если ордеров на покупку нет — 0.",
     unrealized: "Разница между текущей стоимостью имеющихся предметов и суммой вложений в них",
     totalInvested: "Сумма инвестиций в Steam за всю историю портфеля по курсу на дату покупки. Учитываются все предметы, которые когда-либо были куплены на ТП Steam. Не учитываются покупки на внешних маркетах - они указаны в реальных деньгах в показателе «Вложено на внешних маркетах».",
     totalSold: "Сумма продаж в Steam за всю историю портфеля по курсу на дату продажи. «Грязная прибыль» - то есть полная сумма проданного без вычета вложений. Не учитываются продажи на внешних маркетах - они указаны в реальных деньгах в показателе «Продано на внешних маркетах».",
@@ -1100,7 +1100,7 @@ const SF = (() => {
       const data = await api("GET", `/api/portfolio?collapse=${collapse.checked}&closed=${closed.checked}`);
       const s = data.summary;
       document.getElementById("summary").innerHTML = closed.checked ? realizedTile(s) + extBalanceTile(s)
-        : holdingTiles(s, (n) => `без цены: ${n} — учтены по себестоимости`);
+        : holdingTiles(s, (n) => `без цены: ${n} — нет ордеров, оценены в 0`);
       // Под стимовскими плитками «Текущего портфеля» — плитки внешних маркетов.
       document.getElementById("summary-ext").innerHTML = closed.checked ? "" : extInvestedTile(s);
       // Продажи всегда построчно — «Объединить строки» к ним не относится.
@@ -1834,7 +1834,7 @@ const SF = (() => {
       el("pie-table").innerHTML = !slices.length ? '<div class="empty-state">Портфель пуст</div>'
         : `<table><thead><tr><th>${level ? "Предмет" : "Тип"}</th>${subs ? "<th>Подкатегория</th>" : ""}${level ? '<th class="num">Кол-во</th>' : ""}<th class="num">Стоимость</th><th class="num">Доля</th></tr></thead><tbody>
         ${rows.map((s, i) => level
-          ? `<tr data-slice="${subs ? subIndex(s) : i}"><td class="name">${subs ? "" : sw(colors[i])}<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.item)}</a>${s.no_price ? '<span class="note">без цены — по себестоимости</span>' : ""}</td>
+          ? `<tr data-slice="${subs ? subIndex(s) : i}"><td class="name">${subs ? "" : sw(colors[i])}<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.item)}</a>${s.no_price ? '<span class="note">нет ордеров на покупку — 0</span>' : ""}</td>
               ${subs ? `<td>${sw(subCss[s.subtype])}${esc(s.subtype)}</td>` : ""}
               <td class="num">${num(s.quantity, 0)}</td><td class="num">${money(s.value_usd, "USD")}</td><td class="num">${num(s.share, 1)}%</td></tr>`
           : `<tr class="clickable" data-type="${esc(s.type)}" data-slice="${i}"><td>${sw(colors[i])}${esc(s.type)}</td><td class="num">${money(s.value_usd, "USD")}</td><td class="num">${num(s.share, 1)}%</td></tr>`).join("")}

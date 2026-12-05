@@ -75,6 +75,16 @@ def _load_history(conn: sqlite3.Connection, items: set[str]) -> dict[str, _Serie
     return result
 
 
+def _tracked_since(conn: sqlite3.Connection, items: set[str]) -> dict[str, str]:
+    """Первый снимок цены каждого предмета (в т. ч. без ордеров): дальше оценка — только по ордерам."""
+    if not items:
+        return {}
+    marks = ",".join("?" * len(items))
+    return dict(conn.execute(
+        f"SELECT market_hash_name, MIN(taken_at) FROM price_snapshots WHERE market_hash_name IN ({marks}) "
+        "GROUP BY market_hash_name", tuple(items)).fetchall())
+
+
 def _load_cbr(conn: sqlite3.Connection, currency: Currency) -> _Series:
     result = _Series()
     for day, rate in conn.execute("SELECT date, rate FROM fx_cbr WHERE currency = ? ORDER BY date", (int(currency),)):
@@ -126,8 +136,11 @@ def series(
     )]
     launch = msk_date(runs[0]) if runs else None
 
+    # С какого момента сайт снимает цену предмета (хоть в одной валюте, даже если ордеров не было).
+    tracked_since = _tracked_since(conn, items)
+
     def cost_of(key: RowKey, holding: Holding) -> Decimal:
-        """Вложено в строку; купленное на маркете для Steam — 0 (и без цены оценивается в 0)."""
+        """Вложено в строку; купленное на маркете для Steam — 0."""
         if key.lot in ext:
             return Decimal(0)
         return holding[2] if currency is not None else holding[1]
@@ -160,22 +173,25 @@ def series(
         return Decimal(usd) * rate if rate else None
 
     def value_at(state: dict[RowKey, Holding], ts: str) -> Decimal:
+        """Оценка по лучшему ордеру на покупку. Пока сайт ещё не снимал цену предмета — по истории продаж Steam;
+        когда снимал, а ордеров нет — 0 (как в плашке «Текущая стоимость»)."""
         total = Decimal(0)
         for key, holding in state.items():
             price = price_usd(key, ts) if currency is None else price_local(key, ts)
-            if price is None:
+            if price is None and not (tracked_since.get(key.market_hash_name) or "~") <= ts:
                 price = history_price(key, ts)
-            # Ни снимка, ни истории продаж — по цене покупки, чтобы предмет не выпал из оценки.
-            total += price * holding[0] if price is not None else cost_of(key, holding)
+            if price is not None:
+                total += price * holding[0]
         return total
 
     def estimate_at(state: dict[RowKey, Holding], day: date) -> Decimal:
-        # История продаж хранится в USD; для валюты строки — по курсу ЦБ на этот день.
+        # История продаж хранится в USD; для валюты строки — по курсу ЦБ на этот день. Нет истории — 0.
         rate = Decimal(1) if cbr is None else cbr.at(day.isoformat()) or (cbr.values[0] if cbr.values else None)
         total = Decimal(0)
         for key, holding in state.items():
             price = history[key.market_hash_name].at(day.isoformat())
-            total += Decimal(price) * rate * holding[0] if price is not None and rate else cost_of(key, holding)
+            if price is not None and rate:
+                total += Decimal(price) * rate * holding[0]
         return total
 
     def invested(state: dict[RowKey, Holding]) -> Decimal:
@@ -262,9 +278,9 @@ def types(conn: sqlite3.Connection, ledger: Ledger, portfolio_id: int = 1) -> di
     by_cat: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
     for r in rows:
         value = r.get("value_usd")
-        # Без цены — по себестоимости; купленное на маркете для Steam «бесплатно» — 0.
-        estimated = value is None and r["market"] == markets.STEAM
-        value = (0 if r["market"] != markets.STEAM else r["cost_usd"]) if value is None else value
+        # Нет ордеров на покупку — 0 (как в плашке «Текущая стоимость»).
+        estimated = value is None
+        value = 0 if value is None else value
         sub = catalog.subcategory(r["type"], rarity.get(r["item"]))
         item = by_cat[catalog.category(r["type"])].setdefault(r["item"], {
             "item": r["item"], "icon": r["icon"], "url": r["url"], "type": r["type"],

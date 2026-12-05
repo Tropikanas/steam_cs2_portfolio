@@ -235,15 +235,15 @@ def test_series_estimate_before_launch_uses_history(conn, journal, acc):
     assert s["value_estimate"][-1] == s["value"][0]
 
 
-def test_series_falls_back_to_row_currency_and_cost(conn, journal, acc):
+def test_series_falls_back_to_row_currency_and_zero(conn, journal, acc):
     journal.buy(CASE, acc, RUB, 1, 800, D("2026-09-28"))
     journal.buy(AK, acc, RUB, 1, 8000, D("2026-09-28"))
     run_with_prices(conn, "2026-09-28T06:00:00+00:00", {(CASE, RUB): 1600})
     with conn:
         conn.execute("INSERT INTO fx_snapshots VALUES (1, '2026-09-28T05:00:00+00:00', 5, 80.0, 5, 0)")
     s = stats.series(conn, journal.ops(), now=datetime(2026, 9, 28, 12, tzinfo=UTC))
-    # кейс: 16 ₽ / 80 = $0.20; AK без цены — по себестоимости $1.00
-    assert s["value"][0][1] == 1.2
+    # кейс: 16 ₽ / 80 = $0.20; AK ни ордеров, ни истории продаж — 0 (не цена покупки)
+    assert s["value"][0][1] == 0.2
 
 
 def test_types_and_drilldown(conn, journal, acc):
@@ -378,3 +378,16 @@ def test_total_and_total_plus_and_external_line(conn, journal, acc):
     summary = stats.summary(conn, replay(journal.ops()))
     assert (summary["ext_invested_usd"], summary["ext_sold_usd"], summary["ext_balance_usd"]) == (562.5, 10.0, -552.5)
     assert summary["invested_usd"] == 1.0
+
+
+def test_series_item_without_orders_is_zero_after_tracking_starts(conn, journal, acc):
+    """До первого снимка цены предмета — оценка по истории продаж; после — только по ордерам, нет ордеров — 0."""
+    journal.buy(AK, acc, RUB, 2, 8000, D("2026-09-27"))
+    with conn:
+        conn.execute("INSERT INTO price_history VALUES (?, '2026-09-27', 300, 1)", (AK,))
+    run_with_prices(conn, "2026-09-28T06:00:00+00:00", {(CASE, USD): 10})  # AK ещё не снимали
+    run_with_prices(conn, "2026-09-29T06:00:00+00:00", {(AK, USD): None})  # снимали, ордеров нет
+    s = stats.series(conn, journal.ops(), now=datetime(2026, 9, 29, 6, tzinfo=UTC))
+    assert [y for _, y in s["value"]] == [6.0, 0.0]
+    assert [y for _, y in s["value_estimate"]][0] == 6.0  # 27.09, до сбора цен — по истории продаж
+    assert {y for _, y in s["invested"]} == {2.0}  # вложено не меняется

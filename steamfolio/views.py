@@ -190,9 +190,7 @@ def portfolio(
             if price_usd is None and price is not None and (currency == Currency.USD or currency in rates):
                 price_usd = Decimal(price) / Decimal(str(rates.get(currency, 1)))
             if price_usd is None:
-                if not external:
-                    unpriced += 1
-                    value += cost_usd  # без цены считаем по себестоимости, чтобы не исказить прибыль
+                unpriced += 1  # нет ордеров на покупку — оценка 0
             else:
                 value += Decimal(price_usd) * quantity
             row["value_usd"] = _units(Decimal(price_usd) * quantity) if price_usd is not None else None

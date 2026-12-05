@@ -112,10 +112,10 @@ def test_collapse_accounts_weighted_average(conn, journal, acc, acc2):
     assert {a["quantity"] for a in rows["RUB"]["accounts"]} == {1, 3}
 
 
-def test_unpriced_item_counted_at_cost(conn, journal, acc):
+def test_unpriced_item_valued_at_zero(conn, journal, acc):
     journal.buy(CASE, acc, RUB, 2, 1000, date(2026, 10, 1))
     summary = views.portfolio(conn, journal.ledger(), now=NOW)["summary"]
-    assert summary == {"invested_usd": 0.25, "value_usd": 0.25, "profit_usd": 0.0, "unpriced": 1, **NO_EXTERNAL}
+    assert summary == {"invested_usd": 0.25, "value_usd": 0.0, "profit_usd": -0.25, "unpriced": 1, **NO_EXTERNAL}
 
 
 def test_closed_positions_are_sales(conn, journal, acc):

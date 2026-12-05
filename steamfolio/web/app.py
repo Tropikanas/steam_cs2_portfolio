@@ -300,6 +300,11 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
     def stats_page(request: Request, user: User):
         return templates.TemplateResponse(request, "stats.html", {"tab": "stats", "user": user})
 
+    @app.get("/help", response_class=HTMLResponse)
+    def help_page(request: Request, user: User):
+        """«Справка»: как сделки меняют плашки «Статистики» и как строятся графики."""
+        return templates.TemplateResponse(request, "help.html", {"tab": "help", "user": user})
+
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, user: User):
         return templates.TemplateResponse(request, "settings.html", {"tab": "settings", "user": user})

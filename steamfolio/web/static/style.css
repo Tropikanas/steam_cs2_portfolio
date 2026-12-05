@@ -373,3 +373,19 @@ dialog h2 { margin: 0 0 4px; font-size: 17px; }
   .stat .value { font-size: 17px; }
   td.name { min-width: 150px; max-width: 180px; }
 }
+
+/* «Справка»: таблица «действие → как меняется каждая плашка». */
+.help h2 { margin-top: 0; }
+.help-table { table-layout: fixed; width: 1420px; }  /* колонки одной ширины; уже экрана — прокрутка вбок */
+.help-table th { white-space: normal; vertical-align: bottom; width: 136px; font-size: 12px; }
+.help-table th .scope { display: block; font-weight: 400; font-size: 11px; }
+.help-table td { vertical-align: top; font-size: 13px; line-height: 1.35; overflow-wrap: break-word; }
+.help-table .help-action { position: sticky; left: 0; z-index: 1; width: 196px; box-shadow: 1px 0 0 var(--border); }
+.help-table th.help-action { z-index: 2; }
+.help-table td.plus { color: var(--up); }
+.help-table td.minus { color: var(--down); }
+.help-table td.none { color: var(--muted); }
+.help-table td, .help-table .note { white-space: normal; }
+.help-table .note { display: block; color: var(--muted); font-size: 11px; margin: 2px 0 0; }
+.help-table tr.cross td.help-action { box-shadow: inset 3px 0 0 var(--accent), 1px 0 0 var(--border); }
+.help-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }

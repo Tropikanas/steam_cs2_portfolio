@@ -316,3 +316,12 @@ def test_real_total_fields_and_external_tiles(client):
     summary = client.get("/api/portfolio").json()["summary"]
     assert (summary["ext_invested_usd"], summary["ext_sold_usd"], summary["ext_balance_usd"]) == (1.0, 0.0, -1.0)
     assert client.get("/api/portfolio?closed=true").json()["summary"]["ext_balance_usd"] == -1.0
+
+
+def test_help_page(client):
+    assert client.get("/help", follow_redirects=False).headers["location"] == "/login"
+    login(client)
+    page = client.get("/help")
+    assert page.status_code == 200
+    assert page.text.count("<tr>") + page.text.count('<tr class="cross">') == 7  # заголовок и 6 действий
+    assert "Всего продано на ТП Steam" in page.text and 'href="/help"' in page.text

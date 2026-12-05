@@ -5,9 +5,8 @@
 <section class="card panel help">
   <h2>Как сделки меняют показатели «Статистики»</h2>
   <p class="muted small">Сайт ведёт два раздельных учёта: <b>деньги Steam</b> (покупки и продажи на ТП Steam) и
-    <b>реальные деньги</b> (покупки и продажи на внешних маркетах). Все суммы — в USD: деньги Steam — по курсу Steam
-    на дату сделки, реальные деньги — по курсу ЦБ РФ на дату сделки (валюты без курса ЦБ — Yahoo Finance, запасной
-    источник — fawazahmed0). «—» — показатель не меняется.</p>
+    <b>реальные деньги</b> (покупки и продажи на внешних маркетах). Все суммы в статистике и на графиках — в USD: деньги Steam — по курсу Steam на дату сделки,
+    реальные деньги — по курсу ЦБ РФ на дату сделки.</p>
   <div class="table-wrap">
     <table class="help-table">
       <thead>
@@ -40,11 +39,11 @@
         <tr>
           <td class="help-action"><b>Продажа в Steam</b><br>того, что куплено в Steam</td>
           <td class="minus">− цена покупки проданного</td>
-          <td class="minus">− текущая стоимость проданного</td>
+          <td class="minus">− текущая стоимость предмета <span class="note">(по лучшему ордеру на покупку в Steam)</span></td>
           <td>− (текущая стоимость − цена покупки) проданного</td>
           <td class="none">— <span class="note">(покупка уже учтена)</span></td>
           <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений)</span></td>
-          <td>+ чистая прибыль <span class="note">(сумма продажи минус сумма закупки)</span></td>
+          <td class="plus">+ чистая прибыль <span class="note">(сумма продажи минус сумма закупки)</span></td>
           <td class="none">—</td>
           <td class="none">—</td>
           <td class="none">—</td>
@@ -82,8 +81,8 @@
           <td class="none">— <span class="note">(продано не в Steam)</span></td>
           <td class="minus">− цена покупки в Steam <span class="note">(для Steam это реализованный убыток: деньги Steam ушли и не вернулись)</span></td>
           <td class="none">—</td>
-          <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений в реальных деньгах)</span></td>
-          <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений в реальных деньгах)</span></td>
+          <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений)</span></td>
+          <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений)</span></td>
         </tr>
         <tr class="cross">
           <td class="help-action"><b>Продажа в Steam</b><br>того, что куплено на внешнем маркете</td>
@@ -93,7 +92,7 @@
           <td class="none">—</td>
           <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений)</span></td>
           <td class="plus">+ выручка/грязная прибыль <span class="note">(сумма продажи без вычета вложений)</span>
-            <span class="note">(цена покупки для Steam — 0)</span></td>
+            <span class="note">(цена покупки для Steam была 0)</span></td>
           <td class="none">— <span class="note">(покупка уже учтена)</span></td>
           <td class="none">—</td>
           <td class="none">—</td>
@@ -106,6 +105,7 @@
     попадают.</p>
   <p class="muted small">В случае продажи предполагается, что сумма продажи вносится уже с учётом комиссии
     Steam/Внешнего маркета, то есть та сумма, которую получили на баланс.</p>
+  <p class="muted small">Текущая стоимость берётся по лучшему ордеру на покупку в Steam в USD. Если ордеров нет - берётся 0</p>
 </section>
 
 <section class="card panel help">

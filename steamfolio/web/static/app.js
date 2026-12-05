@@ -1723,21 +1723,21 @@ const SF = (() => {
       el("line-nav").classList.toggle("hidden", !nav);
       if (nav) moveWindow(end);
       const total = chartCurrency === "TOTAL" || chartCurrency === "TOTAL_PLUS";
-      // Total и Total+ — подписи под графиком (Total+ есть, если были сделки на сторонних маркетах).
+      // Total Steam и Total+ — подписи под графиком (Total+ есть, если были сделки на сторонних маркетах).
       const totals = data.has_external
-        ? "Total — график учитывает все позиции, купленные в Steam.\n"
+        ? "Total Steam — график учитывает все позиции, купленные в Steam.\n"
           + "Total+ — график учитывает все позиции, купленные в Steam, а также позиции, купленные на внешних маркетах.\n"
         : "";
       const scope = total
         ? totals + "Текущая оценка портфеля взята по лучшему ордеру на покупку на ТП Steam (в USD). "
           + "«Вложено в текущие позиции» и «Реализованная прибыль/убыток» берутся с графиков конкретных валют посредством пересчёта этих валют в USD по курсу на конкретные даты."
           + (chartCurrency === "TOTAL_PLUS" ? "\nКупленное на внешних маркетах для Steam бесплатно, т.к. не было вложений денег Steam, при этом "
-            + "вложения реальных денег отражены на графике «Сделки на внешних маркетах».\n" : "")
+            + "вложения реальных денег отражены на графике «Сделки на внешних маркетах»." : "")
         : `Отражены только позиции с валютой ${cur}${data.has_external ? ", купленные в Steam" : ""}. Текущая оценка портфеля взята по лучшему ордеру на покупку на ТП Steam (в валюте ${cur}).`;
       // У Total+ — ссылка на справку (вкладка «Справка»).
       el("line-note").innerHTML = esc(!datasets.length
         ? (total ? "Данных пока нет — внесите покупки на вкладке «Портфолио»." : `Позиций в ${cur} нет.`)
-        : scope + "\nРеализованная прибыль/убыток + Текущая оценка портфеля дают общую оценку портфеля на текущий момент, "
+        : scope + (total ? "\n\n" : "\n") + "Реализованная прибыль/убыток + Текущая оценка портфеля дают общую оценку портфеля на текущий момент, "
           + "которая может быть больше или меньше суммы вложенных средств (линия «Вложено в текущие позиции»).")
         + (datasets.length && chartCurrency === "TOTAL_PLUS"
           ? '\n\nПодробнее о способе формирования статистики и графика - в <a href="/help">справке</a>.' : "");
@@ -1879,7 +1879,7 @@ const SF = (() => {
       // В списке только валюты, которые есть в портфеле, — по убыванию вложенного.
       const codes = [...(data.has_external ? ["TOTAL_PLUS"] : []), ...data.chart_currencies.map((c) => c.code)];
       if (!codes.includes(chartCurrency)) chartCurrency = "TOTAL";
-      el("chart-currency").innerHTML = (data.has_external ? '<option value="TOTAL_PLUS">Total+</option>' : "") + '<option value="TOTAL">Total</option>'
+      el("chart-currency").innerHTML = (data.has_external ? '<option value="TOTAL_PLUS">Total+</option>' : "") + '<option value="TOTAL">Total Steam</option>'
         + data.chart_currencies.map((c) => `<option value="${esc(c.code)}">${esc(c.code)}, ${esc(c.symbol)}</option>`).join("");
       el("chart-currency").value = chartCurrency;
       if (chartCurrency === "TOTAL") renderLine(); else await loadSeries();
@@ -1900,7 +1900,7 @@ const SF = (() => {
       if (!data.has_external) return;
       const ext = data.external;
       const sel = el("ext-currency");
-      sel.innerHTML = '<option value="TOTAL">Total внешние</option>'
+      sel.innerHTML = '<option value="TOTAL">Total Внешние</option>'
         + ext.currencies.map((c) => `<option value="${esc(c.code)}">${esc(c.code)}, ${esc(c.symbol)}</option>`).join("");
       if (![...sel.options].some((o) => o.value === extCurrency)) extCurrency = "TOTAL";
       sel.value = extCurrency;
@@ -1935,7 +1935,7 @@ const SF = (() => {
         },
       });
       el("ext-note").textContent = (extCurrency === "TOTAL"
-        ? "Total внешние — все сделки на внешних маркетах в USD по курсу на дату сделки (ЦБ РФ; валюты без курса ЦБ — Yahoo Finance или fawazahmed0)."
+        ? "Total Внешние — все сделки на внешних маркетах в USD по курсу на дату сделки."
         : `Только сделки в валюте ${cur}.`)
         + "\nЛиния опускается на каждую покупку на внешнем маркете и поднимается на каждую продажу на нём (в том числе предметов, купленных в Steam). "
         + `Сейчас: ${money(last, cur)} — ${last >= 0 ? "продано на маркетах больше, чем куплено" : "куплено на маркетах больше, чем продано"}.`;

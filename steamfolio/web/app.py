@@ -422,7 +422,7 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
             "chart_currencies": stats.chart_currencies(ledger),
             "types": stats.types(conn, ledger, PORTFOLIO_ID),
             "sales": stats.best_operations(ledger, ops),
-            # Внешний контур: график «Total внешние» и валюты сделок; есть ли сделки на маркетах (Total+).
+            # Внешний контур: график «Total Внешние» и валюты сделок; есть ли сделки на маркетах (Total+).
             "external": stats.external_series(ops),
             "real_total": db.get_setting(conn, REAL_TOTAL_KEY, {"coef": None, "steam_balance_usd": None}),
             "has_external": bool(stats.external_lots(ops)) or any(

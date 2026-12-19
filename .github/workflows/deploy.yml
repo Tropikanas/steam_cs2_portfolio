@@ -44,30 +44,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      VPS_HOST: \u00a7{{ secrets.VPS_HOST }}
-      VPS_USER: \u00a7{{ secrets.VPS_USER }}
-      VPS_SSH_KEY: \u00a7{{ secrets.VPS_SSH_KEY }}
-      VPS_KNOWN_HOSTS: \u00a7{{ secrets.VPS_KNOWN_HOSTS }}
+      VPS_HOST: ${ secrets.VPS_HOST }}
+      VPS_USER: ${ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${ secrets.VPS_KNOWN_HOSTS }}
     steps:
       - name: Skip until VPS connection secrets are configured
-        if: \u00a7{{ env.VPS_HOST == '' }}
+        if: ${ env.VPS_HOST == '' }}
         run: echo "Tests passed. VPS secrets are not configured yet, so deployment was skipped."
 
       - name: Configure restricted SSH connection
-        if: \u00a7{{ env.VPS_HOST != '' }}
+        if: ${ env.VPS_HOST != '' }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          : "\u00a7{VPS_USER:?Missing GitHub secret VPS_USER}"
-          : "\u00a7{VPS_SSH_KEY:?Missing GitHub secret VPS_SSH_KEY}"
-          : "\u00a7{VPS_KNOWN_HOSTS:?Missing GitHub secret VPS_KNOWN_HOSTS}"
+          : "${VPS_USER:?Missing GitHub secret VPS_USER}"
+          : "${VPS_SSH_KEY:?Missing GitHub secret VPS_SSH_KEY}"
+          : "${VPS_KNOWN_HOSTS:?Missing GitHub secret VPS_KNOWN_HOSTS}"
           install -m 700 -d "$HOME/.ssh"
           printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/steamfolio_deploy"
           printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/steamfolio_deploy" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/steamfolio_deploy" >/dev/null
 
       - name: Run production deploy
-        if: \u00a7{{ env.VPS_HOST != '' }}
+        if: ${ env.VPS_HOST != '' }}
         shell: bash
         run: |
           set -Eeuo pipefail

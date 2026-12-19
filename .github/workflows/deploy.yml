@@ -1,0 +1,81 @@
+name: Test and deploy Steamfolio
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: steamfolio-production
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: Python tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Run test suite
+        run: python -m pytest -q
+
+  deploy:
+    name: Deploy to Fornex VPS
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VPS_HOST: \u00a7{{ secrets.VPS_HOST }}
+      VPS_USER: \u00a7{{ secrets.VPS_USER }}
+      VPS_SSH_KEY: \u00a7{{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: \u00a7{{ secrets.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Skip until VPS connection secrets are configured
+        if: \u00a7{{ env.VPS_HOST == '' }}
+        run: echo "Tests passed. VPS secrets are not configured yet, so deployment was skipped."
+
+      - name: Configure restricted SSH connection
+        if: \u00a7{{ env.VPS_HOST != '' }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          : "\u00a7{VPS_USER:?Missing GitHub secret VPS_USER}"
+          : "\u00a7{VPS_SSH_KEY:?Missing GitHub secret VPS_SSH_KEY}"
+          : "\u00a7{VPS_KNOWN_HOSTS:?Missing GitHub secret VPS_KNOWN_HOSTS}"
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/steamfolio_deploy"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/steamfolio_deploy" "$HOME/.ssh/known_hosts"
+
+      - name: Run production deploy
+        if: \u00a7{{ env.VPS_HOST != '' }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ssh -T \
+            -i "$HOME/.ssh/steamfolio_deploy" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=3 \
+            "$VPS_USER@$VPS_HOST"

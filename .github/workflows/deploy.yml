@@ -58,9 +58,9 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          : "\${VPS_USER:?Missing GitHub secret VPS_USER}"
-          : "\${VPS_SSH_KEY:?Missing GitHub secret VPS_SSH_KEY}"
-          : "\${VPS_KNOWN_HOSTS:?Missing GitHub secret VPS_KNOWN_HOSTS}"
+          : "${VPS_USER:?Missing GitHub secret VPS_USER}"
+          : "${VPS_SSH_KEY:?Missing GitHub secret VPS_SSH_KEY}"
+          : "${VPS_KNOWN_HOSTS:?Missing GitHub secret VPS_KNOWN_HOSTS}"
           install -m 700 -d "$HOME/.ssh"
           printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/steamfolio_deploy"
           printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"

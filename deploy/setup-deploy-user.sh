@@ -35,8 +35,9 @@ touch "$AUTH_KEYS"
 chown "$DEPLOY_USER:$DEPLOY_USER" "$AUTH_KEYS"
 chmod 600 "$AUTH_KEYS"
 
+KEY_LINE="restrict,command=\"/usr/bin/sudo -n $DEPLOY_SCRIPT\" $PUBLIC_KEY"
 if ! grep -Fq "$PUBLIC_KEY" "$AUTH_KEYS"; then
-    printf 'restrict,command="/usr/bin/sudo -n %s" %s\n' "$DEPLOY_SCRIPT" "$PUBLIC_KEY" >> "$AUTH_KEYS"
+    printf '%s\n' "$KEY_LINE" >> "$AUTH_KEYS"
 fi
 
 cat > "$SUDOERS_FILE" <<EOF
@@ -46,10 +47,9 @@ chown root:root "$SUDOERS_FILE"
 chmod 440 "$SUDOERS_FILE"
 visudo -cf "$SUDOERS_FILE"
 
-# The checkout stays root-owned; the deploy account receives no write access to application files.
+# Remove world-writable permissions while preserving executable bits tracked by Git.
 chown -R root:root "$APP_DIR"
-find "$APP_DIR" -type d -exec chmod 755 {} +
-find "$APP_DIR" -type f -exec chmod 644 {} +
+chmod -R u=rwX,go=rX "$APP_DIR"
 
 install -o root -g root -m 755 "$APP_DIR/deploy/steamfolio-deploy.sh" "$DEPLOY_SCRIPT"
 chmod 755 /usr/local/sbin

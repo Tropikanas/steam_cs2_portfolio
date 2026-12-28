@@ -323,7 +323,11 @@ def test_help_page(client):
     login(client)
     page = client.get("/help")
     assert page.status_code == 200
-    assert page.text.count("<tr>") + page.text.count('<tr class="cross">') == 7  # заголовок и 6 действий
+    assert page.text.count("<tr>") + page.text.count('<tr class="cross">') == 8  # два ряда заголовка и 6 действий
+    header = page.text.split("<thead>", 1)[1].split("</thead>", 1)[0]
+    assert '<th class="help-action" scope="col" rowspan="2">Действие</th>' in header
+    assert '<th class="help-result" scope="colgroup" colspan="9">Результат действия</th>' in header
+    assert header.count('<th scope="col">') == 9
     assert "Всего продано на ТП Steam" in page.text and 'href="/help"' in page.text
 
 

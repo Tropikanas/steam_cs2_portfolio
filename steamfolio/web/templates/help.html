@@ -16,18 +16,23 @@
   <div data-help-block="intro">{{ blocks.intro }}</div>
   <div class="table-wrap">
     <table class="help-table">
+      <colgroup><col class="help-action-col"></colgroup>
+      <colgroup><col class="help-result-col" span="9"></colgroup>
       <thead>
         <tr>
-          <th class="help-action">Действие</th>
-          <th>Вложено в текущие позиции<span class="scope">денег Steam</span></th>
-          <th>Текущая стоимость<span class="scope">по Steam'у</span></th>
-          <th>Нереализованная прибыль<span class="scope">по Steam'у</span></th>
-          <th>Всего вложено на ТП Steam<span class="scope">по Steam'у</span></th>
-          <th>Всего продано на ТП Steam<span class="scope">по Steam'у</span></th>
-          <th>Реализованная прибыль<span class="scope">денег Steam</span></th>
-          <th>Вложено на внешних маркетах<span class="scope">реальных денег</span></th>
-          <th>Продано на внешних маркетах<span class="scope">реальных денег</span></th>
-          <th>Баланс внешних маркетов<span class="scope">реальных денег</span></th>
+          <th class="help-action" scope="col" rowspan="2">Действие</th>
+          <th class="help-result" scope="colgroup" colspan="9">Результат действия</th>
+        </tr>
+        <tr>
+          <th scope="col">Вложено в текущие позиции<span class="scope">денег Steam</span></th>
+          <th scope="col">Текущая стоимость<span class="scope">по Steam'у</span></th>
+          <th scope="col">Нереализованная прибыль<span class="scope">по Steam'у</span></th>
+          <th scope="col">Всего вложено на ТП Steam<span class="scope">по Steam'у</span></th>
+          <th scope="col">Всего продано на ТП Steam<span class="scope">по Steam'у</span></th>
+          <th scope="col">Реализованная прибыль<span class="scope">денег Steam</span></th>
+          <th scope="col">Вложено на внешних маркетах<span class="scope">реальных денег</span></th>
+          <th scope="col">Продано на внешних маркетах<span class="scope">реальных денег</span></th>
+          <th scope="col">Баланс внешних маркетов<span class="scope">реальных денег</span></th>
         </tr>
       </thead>
       <tbody>

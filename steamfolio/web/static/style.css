@@ -377,11 +377,15 @@ dialog h2 { margin: 0 0 4px; font-size: 17px; }
 /* «Справка»: таблица «действие → как меняется каждая плашка». */
 .help h2 { margin-top: 0; }
 .help-table { table-layout: fixed; width: 1420px; }  /* колонки одной ширины; уже экрана — прокрутка вбок */
-.help-table th { white-space: normal; vertical-align: bottom; width: 136px; font-size: 12px; }
+/* Явные ширины сохраняют сетку при объединённой ячейке в первом ряду заголовка. */
+.help-table .help-action-col { width: 196px; }
+.help-table .help-result-col { width: 136px; }
+.help-table th { white-space: normal; vertical-align: bottom; font-size: 12px; }
+.help-table th.help-result { text-align: center; vertical-align: middle; }
 .help-table th .scope { display: block; font-weight: 400; font-size: 11px; }
 .help-table td { vertical-align: top; font-size: 13px; line-height: 1.35; overflow-wrap: break-word; }
 .help-table .help-action { position: sticky; left: 0; z-index: 1; width: 196px; box-shadow: 1px 0 0 var(--border); }
-.help-table th.help-action { z-index: 2; }
+.help-table th.help-action { z-index: 2; vertical-align: middle; }
 .help-table td.plus { color: var(--up); }
 .help-table td.minus { color: var(--down); }
 .help-table td.none { color: var(--muted); }

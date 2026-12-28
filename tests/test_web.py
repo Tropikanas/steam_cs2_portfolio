@@ -329,6 +329,21 @@ def test_help_page(client):
     assert '<th class="help-result" scope="colgroup" colspan="9">Результат действия</th>' in header
     assert header.count('<th scope="col">') == 9
     assert "Всего продано на ТП Steam" in page.text and 'href="/help"' in page.text
+    assert '<colgroup><col class="help-action-col"></colgroup>' in page.text
+    assert '<colgroup><col class="help-result-col" span="9"></colgroup>' in page.text
+    assert '/static/style.css?v=42' in page.text
+    css = client.get('/static/style.css?v=42').text
+    assert '.help-table .help-action-col { width: 196px; }' in css
+    assert 'width: 196px; min-width: 196px;' in css
+    charts = page.text.split('data-help-block="charts">', 1)[1].split("</div>", 1)[0]
+    assert charts.count('<li>') == 4
+    assert charts.count('<p class="help-indent">') == 4
+    assert '<b>График Total Steam</b>' in charts and '<b>График Total+</b>' in charts
+    assert '<b>Повалютные графики (RUB, CNY…)</b>' in charts
+    assert '<b>«Total Внешние»</b>' in charts
+    assert 'Считается по формуле:' in charts
+    assert '<p class="help-indent"><b>«Итог в реальных деньгах»</b> = Баланс внешних маркетов' in charts
+    assert 'Коэффициент вывода из Steam (от 0 до 1).' in charts
 
 
 def test_help_texts_edit_and_reset(client):
@@ -351,3 +366,17 @@ def test_help_texts_edit_and_reset(client):
 def test_help_render():
     from steamfolio.help_texts import render
     assert render("a\nb\n\n- x\n  y\n- z", "muted") == '<p class="muted">a<br>b</p>\n<ul class="help-list"><li>x y</li><li>z</li></ul>'
+
+
+def test_help_indented_paragraph_render_and_edit(client):
+    from steamfolio.help_texts import render
+    raw = "- **Раздел**\n\n> Абзац с **жирным** и <script>x</script>\nперенос\n\nОбычный абзац"
+    expected = ('<ul class="help-list"><li><b>Раздел</b></li></ul>\n'
+                '<p class="help-indent">Абзац с <b>жирным</b> и &lt;script&gt;x&lt;/script&gt;<br>перенос</p>\n'
+                '<p>Обычный абзац</p>')
+    assert render(raw) == expected
+    assert render("> Отступ", "muted small") == '<p class="muted small help-indent">Отступ</p>'
+    login(client)
+    response = client.post("/api/help", json={"texts": {"charts": raw}})
+    assert response.status_code == 200 and response.json()["texts"]["charts"] == raw
+    assert expected in client.get("/help").text

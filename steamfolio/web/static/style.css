@@ -384,7 +384,7 @@ dialog h2 { margin: 0 0 4px; font-size: 17px; }
 .help-table th.help-result { text-align: center; vertical-align: middle; }
 .help-table th .scope { display: block; font-weight: 400; font-size: 11px; }
 .help-table td { vertical-align: top; font-size: 13px; line-height: 1.35; overflow-wrap: break-word; }
-.help-table .help-action { position: sticky; left: 0; z-index: 1; width: 196px; box-shadow: 1px 0 0 var(--border); }
+.help-table .help-action { position: sticky; left: 0; z-index: 1; width: 196px; min-width: 196px; box-shadow: 1px 0 0 var(--border); }
 .help-table th.help-action { z-index: 2; vertical-align: middle; }
 .help-table td.plus { color: var(--up); }
 .help-table td.minus { color: var(--down); }
@@ -393,6 +393,8 @@ dialog h2 { margin: 0 0 4px; font-size: 17px; }
 .help-table .note { display: block; color: var(--muted); font-size: 11px; margin: 2px 0 0; }
 .help-table tr.cross td.help-action { box-shadow: inset 3px 0 0 var(--accent), 1px 0 0 var(--border); }
 .help-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
+.help .help-indent { margin-inline-start: 40px; }
+.help-list + .help-list { margin-top: 8px; }
 .help p + p { margin-top: 1em; }  /* примечания под таблицей — через строку */
 /* «Справка»: правка текстов на месте. */
 .help-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }

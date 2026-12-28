@@ -10,6 +10,7 @@ import sqlite3
 from steamfolio.currencies import Currency
 from steamfolio.market.http import SteamHttp
 from steamfolio.market.nameids import get_nameid
+from steamfolio.market.rate_prices import fetch_rate_price
 from steamfolio.market.sources import fetch_histogram, fetch_orderbook, fetch_price_history
 from steamfolio.market.types import MarketError, Quote
 
@@ -29,6 +30,10 @@ class Market:
         self._conn = conn
         self._http = http
         self._orderbooks: dict[str, Quote] = {}
+
+    def rate_price(self, name: str, currency: Currency) -> int | None:
+        """Цена для расчёта курса: только в явным образом заданной валюте Steam."""
+        return fetch_rate_price(self._http, name, currency)
 
     def quote(self, name: str, currency: Currency) -> Quote:
         """Стакан предмета в запрошенной валюте.

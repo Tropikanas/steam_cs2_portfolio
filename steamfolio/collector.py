@@ -123,21 +123,26 @@ def _collect_rates(conn: sqlite3.Connection, market: Market, settings: Settings,
     # Курсы — для всех валют Steam: вкладка «Курс валют», пересчёт цен в USD и запасной путь Market Beta.
     currencies = RATE_CURRENCIES
     prices: dict[str, dict[Currency, int | None]] = {}
+    min_usd_minor = round(settings.min_rate_item_usd * 100)
     for name in settings.rate_items:
         prices[name] = {}
-        for currency in (Currency.USD, *currencies):
+        # Сначала USD: не запрашиваем десятки валют для предмета без лотов
+        # или ниже порога точности вычисляемого курса.
+        try:
+            usd = market.rate_price(name, Currency.USD)
+        except MarketError as e:
+            problems.append(f"курс, {name} USD: {e}")
+            continue
+        prices[name][Currency.USD] = usd
+        if not usd or usd < min_usd_minor:
+            continue
+        for currency in currencies:
             try:
-                quote = market.quote(name, currency)
+                prices[name][currency] = market.rate_price(name, currency)
             except MarketError as e:
                 problems.append(f"курс, {name} {currency.name}: {e}")
-                continue
-            if quote.currency != currency:
-                # Запасной путь отдаёт одну валюту — для курса он бесполезен.
-                problems.append(f"курс, {name}: нет item_nameid, предмет пропущен")
-                break
-            prices[name][currency] = quote.lowest_sell
     rates, rate_problems = compute_rates(
-        prices, currencies, round(settings.min_rate_item_usd * 100), settings.min_rate_samples
+        prices, currencies, min_usd_minor, settings.min_rate_samples
     )
     problems.extend(rate_problems)
     now = utcnow()

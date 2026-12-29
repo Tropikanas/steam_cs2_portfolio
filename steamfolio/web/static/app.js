@@ -656,8 +656,12 @@ const SF = (() => {
       let html = `Сумма: <b>${total == null ? "—" : money(total, cur)}</b>`;
       if (cur !== "USD") {
         if (rate) {
+          const observed = !manualRate && last.source === "steam" && last.taken_at;
+          const endOfDay = new Date(d + "T23:59:59+03:00").getTime();
+          const stale = observed && Math.min(Date.now(), endOfDay) - new Date(observed).getTime() > 26 * 60 * 60 * 1000;
+          const provenance = observed ? ` · ${last.provider === "marketdb" ? "MarketDB, " : ""}проверен ${esc(dateTime(observed))}${stale ? " · устарел" : ""}` : "";
           html += ` · ≈ <b>${total == null ? "—" : money(total / rate, "USD")}</b>
-            <span class="muted">(${manualRate ? "курс задан вручную" : FX_SOURCE[last.source] || ""} ${num(rate, 4)} ${SIGN[cur]}/$)</span>`;
+            <span class="muted">(${manualRate ? "курс задан вручную" : FX_SOURCE[last.source] || ""} ${num(rate, 4)} ${SIGN[cur]}/$${provenance})</span>`;
         } else if (last.error) {
           html += ` · <span class="down">${esc(last.error)}</span>`;
           ctx.form.querySelector('[data-field="fx_rate"]').classList.remove("hidden");
@@ -1281,7 +1285,11 @@ const SF = (() => {
   async function ratesPane() {
     const data = await api("GET", "/api/rates");
     const el = (id) => document.getElementById(id);
-    el("rates-time").textContent = data.taken_at ? "Рассчитан: " + dateTime(data.taken_at) : "";
+    el("rates-time").textContent = data.taken_at ? "Проверен: " + dateTime(data.taken_at) : "";
+    el("rates-source").textContent = data.source === "marketdb" ? "Источник: MarketDB (курсы ТП Steam)" : data.source ? "Источник: цены лотов Steam" : "";
+    const stale = data.taken_at && Date.now() - new Date(data.taken_at).getTime() > 26 * 60 * 60 * 1000;
+    el("rates-status").textContent = stale ? "Курсы устарели: свежий набор не подтверждён." : data.rates.length ? `Валют: ${data.rates.length} из 38 (без USD)` : "";
+    el("rates-status").classList.toggle("warn", Boolean(stale));
     if (!data.rates.length) {
       el("rates-table").innerHTML = '<div class="empty-state">Курсов пока нет — они появятся после первого сбора цен</div>';
       return;

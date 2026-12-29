@@ -1,19 +1,38 @@
 import logging
 import time
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from math import isfinite
 from typing import Any
 
 import httpx
 
-from steamfolio.market.types import MarketError
+from steamfolio.market.types import MarketError, RateLimited
 
 log = logging.getLogger(__name__)
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 )
-RETRY_STATUSES = {429, 500, 502, 503, 504}
-# Паузы перед повторами, секунды. На 429 Steam обычно отпускает за 1–2 минуты.
+RETRY_STATUSES = {500, 502, 503, 504}
+# Паузы при временных сетевых ошибках и 5xx. При 429 — отдельная пауза.
 BACKOFF = (15, 45, 90, 180)
+DEFAULT_COOLDOWN = 60.0
+MAX_COOLDOWN_WAIT = 120.0
+
+
+def retry_after(value: str | None) -> float:
+    if value:
+        try:
+            seconds = float(value)
+        except ValueError:
+            try:
+                seconds = (parsedate_to_datetime(value).astimezone(UTC) - datetime.now(UTC)).total_seconds()
+            except (ValueError, TypeError, OverflowError):
+                seconds = DEFAULT_COOLDOWN
+        if isfinite(seconds):
+            return max(DEFAULT_COOLDOWN, seconds)
+    return DEFAULT_COOLDOWN
 
 
 class SteamHttp:
@@ -23,17 +42,19 @@ class SteamHttp:
         self._delay = delay
         self._backoff = backoff
         self._last_request = 0.0
+        self._cooldown_until = 0.0
         self._client = httpx.Client(
             headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
             timeout=30,
             proxy=proxy,
         )
 
-    def get_json(self, url: str, params: dict[str, Any], headers: dict[str, str] | None = None) -> Any:
+    def get_json(self, url: str, params: dict[str, Any], headers: dict[str, str] | None = None, *, retry: bool = True) -> Any:
         problem = ""
-        for attempt in range(len(self._backoff) + 1):
+        backoff = self._backoff if retry else ()
+        for attempt in range(len(backoff) + 1):
             if attempt:
-                pause = self._backoff[attempt - 1]
+                pause = backoff[attempt - 1]
                 log.warning("Steam: %s, повтор %d через %s с", problem, attempt, pause)
                 time.sleep(pause)
             self._throttle()
@@ -42,6 +63,10 @@ class SteamHttp:
             except httpx.TransportError as e:
                 problem = f"сетевая ошибка {e!r}"
                 continue
+            if response.status_code == 429:
+                seconds = retry_after(response.headers.get("Retry-After"))
+                self._cooldown_until = max(self._cooldown_until, time.monotonic() + seconds)
+                raise RateLimited(seconds)
             if response.status_code in RETRY_STATUSES:
                 problem = f"HTTP {response.status_code}"
                 continue
@@ -51,10 +76,13 @@ class SteamHttp:
                 return response.json()
             except ValueError:
                 problem = "ответ не JSON"
-        raise MarketError(f"{problem} после {len(self._backoff)} повторов: {url}")
+        raise MarketError(f"{problem} после {len(backoff)} повторов: {url}")
 
     def _throttle(self) -> None:
-        wait = self._last_request + self._delay - time.monotonic()
+        cooldown = self._cooldown_until - time.monotonic()
+        if cooldown > MAX_COOLDOWN_WAIT:
+            raise RateLimited(cooldown)  # не спим часами и не запрашиваем раньше Retry-After
+        wait = max(cooldown, self._last_request + self._delay - time.monotonic())
         if wait > 0:
             time.sleep(wait)
         self._last_request = time.monotonic()

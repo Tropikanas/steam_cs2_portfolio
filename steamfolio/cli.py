@@ -91,24 +91,34 @@ def cmd_report(conn: sqlite3.Connection, settings: Settings, args: argparse.Name
     for s in samples:
         by_item.setdefault(s["market_hash_name"], {})[s["currency"]] = s["lowest_sell"]
     sampled = {s["currency"] for s in samples}
+    rate_rows = conn.execute("SELECT * FROM fx_snapshots WHERE run_id = ?", (run["id"],)).fetchall()
+    origin = conn.execute("SELECT source, effective_at FROM fx_run_sources WHERE run_id = ?", (run["id"],)).fetchone()
+    if origin:
+        print(f"Источник: MarketDB (данные ТП Steam), курс действует с {msk(origin['effective_at'])}")
+        if rate_rows:
+            print(f"Проверен источником: {msk(rate_rows[0]['taken_at'])}")
+        for row in rate_rows:
+            print(f"  {Currency(row['currency']).name}: {row['rate']:.6g}")
+        print()
     rate_cols = [c for c in RATE_CURRENCIES if int(c) in sampled]
-    header = f"  {'лот (самый дешёвый на продаже)':<42}" + "".join(f"{c.name:>13}" for c in (Currency.USD, *rate_cols))
-    print(header)
-    for name, prices in by_item.items():
-        cells = "".join(f"{format_minor(prices.get(c)):>13}" for c in (Currency.USD, *rate_cols))
-        print(f"  {name[:42]:<42}{cells}")
-    rates = conn.execute("SELECT * FROM fx_snapshots WHERE run_id = ?", (run["id"],)).fetchall()
-    rate_by_c = {Currency(r["currency"]): r for r in rates}
-    line = f"  {'КУРС (медиана)':<42}{'1.000':>13}"
-    for c in rate_cols:
-        r = rate_by_c.get(c)
-        line += f"{r['rate']:>13.3f}" if r else f"{'нет':>13}"
-    print(line)
-    line = f"  {'разброс между предметами':<42}{'':>13}"
-    for c in rate_cols:
-        r = rate_by_c.get(c)
-        line += f"{r['spread_pct']:>12.2f}%" if r else f"{'':>13}"
-    print(line + "\n")
+    if not origin:
+        header = f"  {'лот (самый дешёвый на продаже)':<42}" + "".join(f"{c.name:>13}" for c in (Currency.USD, *rate_cols))
+        print(header)
+        for name, prices in by_item.items():
+            cells = "".join(f"{format_minor(prices.get(c)):>13}" for c in (Currency.USD, *rate_cols))
+            print(f"  {name[:42]:<42}{cells}")
+        rates = conn.execute("SELECT * FROM fx_snapshots WHERE run_id = ?", (run["id"],)).fetchall()
+        rate_by_c = {Currency(r["currency"]): r for r in rates}
+        line = f"  {'КУРС (медиана)':<42}{'1.000':>13}"
+        for c in rate_cols:
+            r = rate_by_c.get(c)
+            line += f"{r['rate']:>13.3f}" if r else f"{'нет':>13}"
+        print(line)
+        line = f"  {'разброс между предметами':<42}{'':>13}"
+        for c in rate_cols:
+            r = rate_by_c.get(c)
+            line += f"{r['spread_pct']:>12.2f}%" if r else f"{'':>13}"
+        print(line + "\n")
 
     print("ЛУЧШИЙ ОРДЕР НА ПОКУПКУ")
     quotes = conn.execute(

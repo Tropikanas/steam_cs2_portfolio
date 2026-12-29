@@ -380,3 +380,23 @@ def test_help_indented_paragraph_render_and_edit(client):
     response = client.post("/api/help", json={"texts": {"charts": raw}})
     assert response.status_code == 200 and response.json()["texts"]["charts"] == raw
     assert expected in client.get("/help").text
+
+
+def test_marketdb_source_reaches_authenticated_rates_and_trade_form(client, tmp_path):
+    from steamfolio.currencies import RATE_CURRENCIES
+    at = "2026-12-29T12:08:30+00:00"
+    conn = db.connect(tmp_path / "web.db")
+    with conn:
+        run = conn.execute("INSERT INTO collector_runs(started_at, status, rates_ok) VALUES (?, 'ok', 1)", (at,)).lastrowid
+        conn.execute("INSERT INTO fx_run_sources VALUES (?, 'marketdb', '2026-12-28T22:00:00+00:00')", (run,))
+        conn.executemany("INSERT INTO fx_snapshots VALUES (?, ?, ?, ?, 0, 0)",
+                         [(run, at, int(c), 82.564 if c == Currency.RUB else 2) for c in RATE_CURRENCIES])
+    conn.close()
+    login(client)
+    data = client.get("/api/rates").json()
+    assert data["source"] == "marketdb" and data["taken_at"] == at and len(data["rates"]) == 38
+    assert client.get("/api/fx?currency=RUB&on=2026-12-29").json() == {
+        "rate": 82.564, "source": "steam", "taken_at": at, "provider": "marketdb"}
+    assert client.get("/api/fx?currency=RUB&on=2026-12-29&market=buff163").json() == {"rate": 80.0, "source": "cbr"}
+    page = client.get("/portfolio").text
+    assert 'id="rates-source"' in page and 'id="rates-status"' in page and 'app.js?v=90' in page

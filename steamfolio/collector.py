@@ -9,6 +9,8 @@ from steamfolio.currencies import MAIN_CURRENCIES, RATE_CURRENCIES, USER_CURRENC
 from steamfolio.db import utcnow
 from steamfolio.ledger import Op, replay
 from steamfolio.market import Market, MarketError
+from steamfolio.market.marketdb_rates import fetch_marketdb_rates
+from steamfolio.market.types import RateLimited
 from steamfolio.rates import compute_rates, convert
 from steamfolio.settings import Settings
 
@@ -120,6 +122,30 @@ def missing_prices(conn: sqlite3.Connection, item: str, currency: Currency) -> T
 
 
 def _collect_rates(conn: sqlite3.Connection, market: Market, settings: Settings, run_id: int, problems: list[str]) -> bool:
+    """Сначала один запрос к источнику Steam FX, затем ограниченный прямой сбор как резерв."""
+    try:
+        batch = fetch_marketdb_rates()
+        at = batch.observed_at.isoformat(timespec="seconds")
+        newest = conn.execute("SELECT MAX(taken_at) FROM fx_snapshots").fetchone()[0]
+        if newest and at < newest:
+            raise MarketError("MarketDB: подтверждение старше доступных снимков")
+        with conn:
+            conn.execute("INSERT INTO fx_run_sources VALUES (?, 'marketdb', ?)",
+                         (run_id, batch.effective_at.isoformat(timespec="seconds")))
+            conn.executemany(
+                "INSERT INTO fx_snapshots (run_id, taken_at, currency, rate, samples, spread_pct) VALUES (?, ?, ?, ?, 0, 0)",
+                [(run_id, at, int(c), batch.rates[c]) for c in RATE_CURRENCIES],
+            )
+        for c in RATE_CURRENCIES:
+            log.info("Курс %s: %.4f (MarketDB, проверен %s)", c.name, batch.rates[c], at)
+        return True
+    except MarketError as exc:
+        problems.append(str(exc))
+        log.warning("%s; пробуем прямой сбор Steam", exc)
+    return _collect_item_rates(conn, market, settings, run_id, problems)
+
+
+def _collect_item_rates(conn: sqlite3.Connection, market: Market, settings: Settings, run_id: int, problems: list[str]) -> bool:
     # Курсы — для всех валют Steam: вкладка «Курс валют», пересчёт цен в USD и запасной путь Market Beta.
     currencies = RATE_CURRENCIES
     prices: dict[str, dict[Currency, int | None]] = {}
@@ -130,17 +156,30 @@ def _collect_rates(conn: sqlite3.Connection, market: Market, settings: Settings,
         # или ниже порога точности вычисляемого курса.
         try:
             usd = market.rate_price(name, Currency.USD)
+        except RateLimited as e:
+            problems.append(f"Сбор курсов Steam остановлен: {e}")
+            break
         except MarketError as e:
             problems.append(f"курс, {name} USD: {e}")
             continue
         prices[name][Currency.USD] = usd
         if not usd or usd < min_usd_minor:
             continue
+        limited = False
         for currency in currencies:
             try:
                 prices[name][currency] = market.rate_price(name, currency)
+            except RateLimited as e:
+                problems.append(f"Сбор курсов Steam остановлен: {e}")
+                limited = True
+                break
             except MarketError as e:
                 problems.append(f"курс, {name} {currency.name}: {e}")
+        if limited:
+            break
+        # Нет смысла снимать оставшиеся дорогие предметы, когда для каждой валюты уже есть минимум.
+        if all(sum(bool(row.get(c)) for row in prices.values()) >= settings.min_rate_samples for c in currencies):
+            break
     rates, rate_problems = compute_rates(
         prices, currencies, min_usd_minor, settings.min_rate_samples
     )
@@ -153,8 +192,12 @@ def _collect_rates(conn: sqlite3.Connection, market: Market, settings: Settings,
         )
         conn.executemany(
             "INSERT INTO fx_snapshots (run_id, taken_at, currency, rate, samples, spread_pct) VALUES (?, ?, ?, ?, ?, ?)",
-            [(run_id, now, int(r.currency), r.rate, r.samples, r.spread_pct) for r in rates.values()],
+            [(run_id, now, int(r.currency), r.rate, r.samples, r.spread_pct) for r in rates.values()]
+            if len(rates) == len(currencies) else [],
         )
+    if len(rates) != len(currencies):
+        problems.append(f"Неполный набор {len(rates)}/{len(currencies)} не опубликован; предыдущие курсы сохранены")
+        return False
     for r in rates.values():
         log.info("Курс %s: %.4f (предметов %d, разброс %.2f%%)", r.currency.name, r.rate, r.samples, r.spread_pct)
     return len(rates) == len(currencies)
@@ -172,6 +215,10 @@ def _collect_prices(
                 continue
             try:
                 quote = market.quote(target.market_hash_name, currency)
+            except RateLimited as e:
+                consecutive_failures = MAX_CONSECUTIVE_FAILURES
+                problems.append(f"Сбор цен остановлен: {e}")
+                continue
             except MarketError as e:
                 consecutive_failures += 1
                 problems.append(f"{target.market_hash_name} {currency.name}: {e}")

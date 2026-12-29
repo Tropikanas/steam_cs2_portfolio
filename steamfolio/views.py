@@ -143,6 +143,12 @@ def portfolio(
         price, price_at = prices.latest(name, currency)
         group_markets = list(dict.fromkeys(deal(p)[0] for p in group))
         external = markets.is_external(group_markets[0])
+        # До первого снимка в выбранной валюте внешней покупки показана оценка по USD
+        # и последнему курсу Steam; настоящий снимок без ордеров остаётся без цены.
+        if external and price_at is None and currency != Currency.USD and currency in rates:
+            usd_price, usd_at = prices.latest(name, Currency.USD)
+            if usd_price is not None:
+                price, price_at = Decimal(usd_price) * Decimal(str(rates[currency])), usd_at
         buy_currency = deal(first)[1]
         row: dict[str, Any] = {
             "item": name,

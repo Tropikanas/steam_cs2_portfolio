@@ -101,7 +101,7 @@ class Journal:
         op_date = op_date or today_msk()
         market, deal_currency = self._deal(market, deal_currency)
         if markets.is_external(market):
-            currency = Currency.USD  # купленное на маркете оценивается в Steam по ордерам в долларах
+            currency = deal_currency  # валюта строки совпадает с выбранной валютой внешней покупки
         self._check_trade(item, account_id, currency, quantity, price, op_date)
         op = Op(PENDING_ID, "buy", op_date, utcnow(), item, account_id, currency, quantity, price,
                 comment=comment, market=market, deal_currency=deal_currency)
@@ -206,13 +206,15 @@ class Journal:
                 changes["market"], changes["deal_currency"] = self._sale_deal(self.op(target.target_id), market, deal)
             else:
                 changes["market"], changes["deal_currency"] = self._deal(market, deal)
-        if target.kind == "buy":
-            # Купленное на маркете оценивается в Steam в долларах: валюта строки — всегда USD.
-            to_external = markets.is_external(changes.get("market", target.market))
-            if to_external and "currency" in changes and changes["currency"] != Currency.USD:
-                raise JournalError("У позиции, купленной на внешнем маркете, валюта Steam — всегда USD")
-            if to_external and target.currency != Currency.USD:
-                changes["currency"] = Currency.USD
+        if target.kind == "buy" and markets.is_external(changes.get("market", target.market)):
+            # У внешней покупки валюта строки и цены всегда совпадают. Правка любой из них меняет обе.
+            if "currency" in changes and "deal_currency" not in changes:
+                _, changes["deal_currency"] = self._deal(changes.get("market", target.market), changes["currency"])
+            deal = changes.get("deal_currency", target.deal_currency)
+            if "currency" in changes and changes["currency"] != deal:
+                raise JournalError("Валюта строки должна совпадать с валютой сделки")
+            if deal != target.currency:
+                changes["currency"] = deal
         moves = {k for k in ("market_hash_name", "account_id", "currency")
                  if k in changes and changes[k] != getattr(target, k)}
         has_sales = target.kind == "buy" and any(op.kind == "sell" and op.target_id == op_id for op in self.ops())
@@ -471,7 +473,7 @@ class Journal:
         return market, deal_currency
 
     def _sale_deal(self, lot: Op, market: str | None, deal_currency: Currency | int | None) -> tuple[str, Currency | None]:
-        """Маркет и валюта продажи. Предмет с маркета (строка в USD) можно продать в Steam за валюту кошелька —
+        """Маркет и валюта продажи. Предмет с маркета можно продать в Steam за валюту кошелька —
         тогда она записывается как валюта сделки; у предмета из Steam продажа в Steam — в валюте строки."""
         market = market or markets.STEAM
         if markets.is_external(market) or not markets.is_external(lot.market) or deal_currency is None:

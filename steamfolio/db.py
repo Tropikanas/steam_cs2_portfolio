@@ -451,6 +451,29 @@ MIGRATIONS: list[str] = [
         effective_at TEXT NOT NULL
     );
     """,
+    # 16: валюта внешней покупки — выбранная валюта сделки, а не принудительный USD.
+    # Валюта цены старых продаж в Steam сохраняется явно до изменения валюты строки.
+    # Курсы, цены, количества, даты, идентификаторы и валюта внешних продаж не меняются.
+    """
+    UPDATE operations SET deal_currency = currency
+    WHERE kind = 'sell' AND market = 'steam' AND deal_currency IS NULL
+      AND target_id IN (SELECT id FROM operations WHERE kind = 'buy' AND market <> 'steam'
+        AND deal_currency IS NOT NULL AND currency <> deal_currency);
+    UPDATE operations AS follower SET currency = (
+        SELECT b.deal_currency FROM operations b
+        WHERE b.id = CASE WHEN follower.kind = 'sell' THEN follower.target_id
+                          ELSE json_extract(follower.payload, '$.lot') END
+    )
+    WHERE follower.kind IN ('sell', 'transfer')
+      AND EXISTS (SELECT 1 FROM operations b
+        WHERE b.id = CASE WHEN follower.kind = 'sell' THEN follower.target_id
+                          ELSE json_extract(follower.payload, '$.lot') END
+          AND b.kind = 'buy' AND b.market <> 'steam' AND b.deal_currency IS NOT NULL
+          AND b.currency <> b.deal_currency);
+    UPDATE operations SET currency = deal_currency
+    WHERE kind = 'buy' AND market <> 'steam' AND deal_currency IS NOT NULL AND currency <> deal_currency;
+    """,
+
 ]
 
 

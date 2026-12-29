@@ -229,11 +229,11 @@ const SF = (() => {
     `<div class="card stat"><div class="label"><span>${label}</span>${tip ? `<span class="tip-icon" data-tip="${esc(tip)}" tabindex="0" aria-label="${esc(tip)}">?</span>` : ""}</div><div class="value">${value}</div>${scope ? `<div class="scope">${esc(scope)}</div>` : ""}${extra}</div>`;
   const STEAM_SCOPE = "по Steam'у", STEAM_MONEY = "денег Steam", REAL_MONEY = "реальных денег";
   // Текущие позиции: одни и те же три плитки на Портфолио и в Статистике.
-  const holdingTiles = (s, unpricedNote) =>
+  const holdingTiles = (s) =>
     statTile("Вложено в текущие позиции", money(s.invested_usd, "USD"), { tip: TIPS.invested, scope: STEAM_MONEY })
     + statTile("Текущая стоимость", money(s.value_usd, "USD"), { tip: TIPS.value, scope: STEAM_SCOPE })
     + statTile(s.profit_usd < 0 ? "Нереализованный убыток" : "Нереализованная прибыль", signedUsd(s.profit_usd),
-      { tip: TIPS.unrealized, scope: STEAM_SCOPE, extra: s.unpriced ? `<div class="small muted">${unpricedNote(s.unpriced)}</div>` : "" });
+      { tip: TIPS.unrealized, scope: STEAM_SCOPE, extra: s.unpriced ? `<div class="small muted">без цены: ${s.unpriced} — нет ордеров, оценены в 0</div>` : "" });
   // Реализованная прибыль/убыток: одна и та же плитка в Статистике и в «Закрытых позициях».
   const realizedTile = (s) => statTile(s.total_profit_usd < 0 ? "Реализованный убыток" : "Реализованная прибыль",
     signedUsd(s.total_profit_usd), { tip: TIPS.totalProfit, scope: STEAM_MONEY });
@@ -1104,7 +1104,7 @@ const SF = (() => {
       const data = await api("GET", `/api/portfolio?collapse=${collapse.checked}&closed=${closed.checked}`);
       const s = data.summary;
       document.getElementById("summary").innerHTML = closed.checked ? realizedTile(s) + extBalanceTile(s)
-        : holdingTiles(s, (n) => `без цены: ${n} — нет ордеров, оценены в 0`);
+        : holdingTiles(s);
       // Под стимовскими плитками «Текущего портфеля» — плитки внешних маркетов.
       document.getElementById("summary-ext").innerHTML = closed.checked ? "" : extInvestedTile(s);
       // Продажи всегда построчно — «Объединить строки» к ним не относится.
@@ -1591,7 +1591,7 @@ const SF = (() => {
 
     function renderSummary() {
       const s = data.summary;
-      el("summary-now").innerHTML = holdingTiles(s, (n) => `без цены: ${n}`);
+      el("summary-now").innerHTML = holdingTiles(s);
       el("summary-all").innerHTML = statTile("Всего вложено на ТП Steam", money(s.total_invested_usd, "USD"), { tip: TIPS.totalInvested, scope: STEAM_SCOPE })
         + statTile("Всего продано на ТП Steam", money(s.total_sold_usd, "USD"), { tip: TIPS.totalSold, scope: STEAM_SCOPE })
         + realizedTile(s);

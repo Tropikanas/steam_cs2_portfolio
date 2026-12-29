@@ -402,4 +402,29 @@ def test_marketdb_source_reaches_authenticated_rates_and_trade_form(client, tmp_
         "rate": 82.564, "source": "steam", "taken_at": at, "provider": "marketdb"}
     assert client.get("/api/fx?currency=RUB&on=2026-12-29&market=buff163").json() == {"rate": 80.0, "source": "cbr"}
     page = client.get("/portfolio").text
-    assert 'id="rates-source"' in page and 'id="rates-status"' in page and 'app.js?v=90' in page
+    assert 'id="rates-source"' in page and 'id="rates-status"' in page and 'app.js?v=91' in page
+
+
+def test_unrealized_profit_comment_is_shared_and_count_matches(client):
+    login(client)
+    acc1 = client.post("/api/accounts", json={"name": "Основной"}).json()["id"]
+    acc2 = client.post("/api/accounts", json={"name": "Второй"}).json()["id"]
+    # Две покупки одного предмета без цены: объединение строк — только режим просмотра.
+    for acc in (acc1, acc2):
+        response = client.post("/api/buy", json={"item": "Kilowatt Case", "account_id": acc, "currency": "RUB",
+                                                  "quantity": 1, "price": "80", "date": "2026-01-10"})
+        assert response.status_code == 200
+    normal = client.get("/api/portfolio?collapse=false").json()
+    grouped = client.get("/api/portfolio?collapse=true").json()
+    stats = client.get("/api/stats").json()["summary"]
+    assert len(normal["rows"]) == 2 and len(grouped["rows"]) == 1
+    assert normal["summary"]["unpriced"] == grouped["summary"]["unpriced"] == stats["unpriced"] == 2
+    for key in ("invested_usd", "value_usd", "profit_usd"):
+        assert normal["summary"][key] == grouped["summary"][key] == stats[key]
+    # Обе страницы используют одну функцию вывода и один текст, без разных обработчиков.
+    js = client.get("/static/app.js?v=91").text
+    assert js.count('без цены: ${s.unpriced} — нет ордеров, оценены в 0') == 1
+    assert js.count('holdingTiles(s)') == 2
+    assert 'holdingTiles(s,' not in js
+    for path in ("/portfolio", "/stats"):
+        assert '/static/app.js?v=91' in client.get(path).text

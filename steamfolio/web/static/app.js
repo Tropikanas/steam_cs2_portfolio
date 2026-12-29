@@ -1167,7 +1167,8 @@ const SF = (() => {
         info: true,
         layout: [
           { name: "_row", type: "static", label: "", required: false, html: `<span class="muted small">${rowLabel(r)}</span>` },
-          marketFields("Маркет продажи", "steam", isExternal(r.market) ? r.currency : null),
+          // Валюта внешней покупки не определяет валюту кошелька Steam.
+          marketFields("Маркет продажи", "steam", isExternal(r.market) ? store.get("currency", "RUB") : null),
           [{ name: "quantity", label: `Количество (есть ${num(r.quantity, 0)})`, type: "number", attrs: `min="1" max="${r.quantity}" step="1"`, value: r.quantity },
             { name: "price", label: `Чистая цена за штуку после комиссии, ${r.currency}`, inputmode: "decimal", attrs: 'pattern="[0-9 ]+([.,][0-9]{1,2})?"' }],
           { name: "date", label: "Дата продажи", type: "date", value: today(), attrs: `max="${today()}"` },

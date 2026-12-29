@@ -716,7 +716,7 @@ const SF = (() => {
       value: dealCurrency || store.get("deal_currency", "RUB"), hidden: !isExternal(market) },
   ];
   // Показать или скрыть «Валюту сделки» по выбранному маркету; вернуть валюту цены. walletInSteam — продажа в Steam
-  // предмета, купленного на маркете (строка в USD): поле остаётся как «Валюта кошелька Steam».
+  // предмета, купленного на маркете: поле остаётся как «Валюта кошелька Steam».
   function syncDeal(ctx, steamCurrency, walletInSteam = false) {
     const ext = isExternal(ctx.el("market").value);
     const wrap = ctx.form.querySelector('[data-field="deal_currency"]');
@@ -929,10 +929,6 @@ const SF = (() => {
       td.ondblclick = (e) => {
         e.preventDefault();
         if (!r.single_op) { toast(COLLAPSED_HINT, true); return; }
-        if (field === "currency" && isExternal(r.market)) {
-          toast("У позиции, купленной на внешнем маркете, валюта Steam — всегда USD (оценка по ордерам в долларах)", true);
-          return;
-        }
         const b = r.single_op;
         const sold = r.bought - r.quantity;  // ушло из строки продажами и переносами
         editInCell(td, {
@@ -1003,8 +999,8 @@ const SF = (() => {
           onInput: (ctx) => {
             syncDeal(ctx, steamCurrency, wallet);
             const warn = what === "sale" ? weekWarning(r.buy_date, r.sale_date, r.buy_market, ctx.el("market").value)
-              : isExternal(ctx.el("market").value) && r.currency !== "USD"
-                ? `Купленное на внешнем маркете оценивается в Steam по ордерам в долларах — валюта строки станет USD.` : "";
+              : isExternal(ctx.el("market").value) && r.currency !== ctx.el("deal_currency").value
+                ? `Валюта строки изменится на ${ctx.el("deal_currency").value}.` : "";
             ctx.info.innerHTML = warn ? `<span class="warn">⚠ ${esc(warn)}</span>` : "";
             ctx.info.classList.toggle("hidden", !warn);
           },
@@ -1137,7 +1133,7 @@ const SF = (() => {
         onInput: (ctx) => {
           const ext = isExternal(ctx.el("market").value);
           const priceCurrency = syncDeal(ctx, ctx.el("currency").value);
-          // На маркете цена — в валюте сделки; в Steam такой предмет оценивается по ордерам в USD — «Валюта» не нужна.
+          // На маркете валюта цены и строки — выбранная валюта сделки; отдельное поле не нужно.
           ctx.form.querySelector('[data-field="price"] > span').textContent = ext ? `Цена за штуку, ${priceCurrency}` : "Цена за штуку";
           ctx.form.querySelector('[data-field="currency"]').classList.toggle("hidden", ext);
           ctx.fx = ctx.fx || fxBlock(ctx, {
@@ -1151,7 +1147,7 @@ const SF = (() => {
         onSubmit: async (v) => {
           const ext = isExternal(v.market);
           await api("POST", "/api/buy", { ...v, account_id: +v.account_id, quantity: +v.quantity, fx_rate: v.fx_rate || null,
-            deal_currency: ext ? v.deal_currency : null, currency: ext ? "USD" : v.currency });
+            deal_currency: ext ? v.deal_currency : null, currency: ext ? v.deal_currency : v.currency });
           remember(ext ? { ...v, currency: store.get("currency", v.currency) } : v);
           if (ext) store.set("deal_currency", v.deal_currency);
           toast(`Добавлено: ${v.item}, ${v.quantity} шт.`);
@@ -1171,7 +1167,7 @@ const SF = (() => {
         info: true,
         layout: [
           { name: "_row", type: "static", label: "", required: false, html: `<span class="muted small">${rowLabel(r)}</span>` },
-          marketFields("Маркет продажи", "steam", isExternal(r.market) ? store.get("currency", "RUB") : null),
+          marketFields("Маркет продажи", "steam", isExternal(r.market) ? r.currency : null),
           [{ name: "quantity", label: `Количество (есть ${num(r.quantity, 0)})`, type: "number", attrs: `min="1" max="${r.quantity}" step="1"`, value: r.quantity },
             { name: "price", label: `Чистая цена за штуку после комиссии, ${r.currency}`, inputmode: "decimal", attrs: 'pattern="[0-9 ]+([.,][0-9]{1,2})?"' }],
           { name: "date", label: "Дата продажи", type: "date", value: today(), attrs: `max="${today()}"` },

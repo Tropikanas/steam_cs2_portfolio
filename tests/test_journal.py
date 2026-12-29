@@ -413,20 +413,20 @@ def test_edit_sale(journal, acc):
 # ---------- сторонние маркеты ----------
 
 def test_market_buy_and_sale_keep_deal_currency_and_cbr_rate(journal, conn, acc):
-    """На маркете цена — в валюте сделки, курс — ЦБ (в FakeFx на 1 больше курса Steam); строка остаётся в рублях Steam."""
+    """На маркете цена — в валюте сделки, курс — ЦБ (в FakeFx на 1 больше курса Steam); строка имеет выбранную валюту сделки."""
     lot = journal.buy(CASE, acc, RUB, 2, 7000, D("2026-01-10"), market="buff163", deal_currency=CNY)
     op = journal.op(lot)
-    # валюта строки в Steam — всегда USD (оценка по ордерам в долларах), что бы ни пришло
-    assert (op.market, op.deal_currency, op.currency, op.price_currency) == ("buff163", CNY, USD, CNY)
+    # валюта строки совпадает с валютой сделки, даже при старом клиенте
+    assert (op.market, op.deal_currency, op.currency, op.price_currency) == ("buff163", CNY, CNY, CNY)
     assert (op.fx_rate, op.fx_source) == (8, "cbr")
     sale = journal.sell(lot, 1, 9000, D("2026-02-10"), market="csfloat", deal_currency=USD)
     s = journal.op(sale)
-    assert (s.market, s.deal_currency, s.currency, s.fx_rate) == ("csfloat", USD, USD, 1)
+    assert (s.market, s.deal_currency, s.currency, s.fx_rate) == ("csfloat", USD, CNY, 1)
     # остаток продан в Steam за рубли кошелька: валюта сделки — RUB, курс Steam
     steam = journal.sell(lot, 1, 80000, D("2026-02-11"), deal_currency=RUB)
     s = journal.op(steam)
     assert (s.market, s.currency, s.deal_currency, s.price_currency, s.fx_rate, s.fx_source) == \
-        ("steam", USD, RUB, RUB, 80, "steam")
+        ("steam", CNY, RUB, RUB, 80, "steam")
     assert journal.ledger().sales[-1].steam_profit_usd == 1000  # 800 ₽ / 80 — вся выручка
     stored = conn.execute("SELECT market, deal_currency FROM operations WHERE id = ?", (lot,)).fetchone()
     assert tuple(stored) == ("buff163", int(CNY))
@@ -512,12 +512,16 @@ def test_transfer_of_market_lot_does_not_count_twice(journal, acc, acc2):
     assert ledger.ext_invested_usd == 3500 and ledger.invested_usd == 0
 
 
-def test_market_lot_currency_is_usd_and_cannot_change(journal, acc):
+def test_market_lot_currency_matches_deal_currency(journal, acc):
     lot = journal.buy(CASE, acc, RUB, 1, 100000, D("2026-01-10"))
-    journal.edit(lot, market="skinport", deal_currency=CNY)  # стал покупкой на маркете — строка в USD
-    assert journal.op(lot).currency == USD
-    with pytest.raises(JournalError, match="всегда USD"):
-        journal.edit(lot, currency=RUB)
+    journal.edit(lot, market="skinport", deal_currency=CNY)
+    assert journal.op(lot).currency == CNY
+    journal.edit(lot, currency=RUB)
+    assert (journal.op(lot).currency, journal.op(lot).deal_currency, journal.op(lot).fx_rate) == (RUB, RUB, 81)
+    journal.edit(lot, market="skinport", deal_currency=CNY)
+    assert (journal.op(lot).currency, journal.op(lot).deal_currency) == (CNY, CNY)
+    with pytest.raises(JournalError, match="совпадать"):
+        journal.edit(lot, currency=USD, market="skinport", deal_currency=CNY)
 
 
 def test_migration_moves_market_rows_to_usd(conn, journal, acc):
@@ -531,3 +535,31 @@ def test_migration_moves_market_rows_to_usd(conn, journal, acc):
     b, s = journal.op(lot), journal.op(sale)
     assert (b.currency, b.deal_currency) == (USD, CNY)
     assert (s.currency, s.deal_currency, s.price_currency, s.price) == (USD, RUB, RUB, 80000)
+
+
+def test_migration_restores_external_lot_currency_without_reinterpreting_sales(conn, journal, acc, acc2):
+    from steamfolio import db
+    lot = journal.buy(CASE, acc, RUB, 4, 7000, D("2026-01-10"), market="buff163", deal_currency=CNY)
+    usd_sale = journal.sell(lot, 1, 1000, D("2026-02-01"), deal_currency=USD)
+    rub_sale = journal.sell(lot, 1, 80000, D("2026-02-02"), deal_currency=RUB)
+    transfer = journal.transfer(lot, acc2, 1)
+    arrival = next(op for op in journal.ops() if op.kind == "buy" and op.target_id == transfer)
+    ext_sale = journal.sell(arrival.id, 1, 1500, market="csfloat", deal_currency=USD)
+    # Состояние схемы 15: все строки с внешнего маркета, продажи и переносы имеют currency=USD.
+    conn.execute("UPDATE operations SET currency=1 WHERE id IN (?,?,?,?,?,?)",
+                 (lot, usd_sale, rub_sale, transfer, arrival.id, ext_sale))
+    conn.execute("UPDATE operations SET deal_currency=NULL WHERE id=?", (usd_sale,))
+    before = journal.ledger()
+    before_ops = {op.id: (op.price, op.price_currency, op.fx_rate, op.fx_source, op.quantity, op.op_date)
+                  for op in journal.ops() if op.kind in ("buy", "sell")}
+    conn.execute("PRAGMA user_version=15")
+    db.migrate(conn)
+    assert all(journal.op(i).currency == CNY for i in (lot, usd_sale, rub_sale, transfer, arrival.id, ext_sale))
+    assert {op.id: (op.price, op.price_currency, op.fx_rate, op.fx_source, op.quantity, op.op_date)
+            for op in journal.ops() if op.kind in ("buy", "sell")} == before_ops
+    after = journal.ledger()
+    assert not after.violations
+    assert (after.invested_usd, after.profit_usd, after.ext_invested_usd, after.ext_sold_usd) == (
+        before.invested_usd, before.profit_usd, before.ext_invested_usd, before.ext_sold_usd)
+    assert [(s.op_id, s.sale_currency, s.steam_profit_usd, s.profit_usd) for s in after.sales] == [
+        (s.op_id, s.sale_currency, s.steam_profit_usd, s.profit_usd) for s in before.sales]

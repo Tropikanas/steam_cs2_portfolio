@@ -275,7 +275,7 @@ def test_market_columns_and_collapse_by_contour(client):
     assert no_deal.status_code == 400 and "валюта сделки" in no_deal.json()["error"]
     rows = {r["lot_id"]: r for r in rows_of(client)}
     e = rows[ext.json()["op_id"]]
-    assert (e["market"], e["buy_currency"], e["currency"], e["pct_avg"]) == ("buff163", "CNY", "USD", None)
+    assert (e["market"], e["buy_currency"], e["currency"], e["pct_avg"]) == ("buff163", "CNY", "CNY", None)
     assert (rows[steam]["market"], rows[steam]["buy_currency"]) == ("steam", "RUB")
     # «Объединить строки» не смешивает купленное в Steam и на маркетах
     collapsed = client.get("/api/portfolio?collapse=true").json()["rows"]
@@ -402,7 +402,7 @@ def test_marketdb_source_reaches_authenticated_rates_and_trade_form(client, tmp_
         "rate": 82.564, "source": "steam", "taken_at": at, "provider": "marketdb"}
     assert client.get("/api/fx?currency=RUB&on=2026-12-29&market=buff163").json() == {"rate": 80.0, "source": "cbr"}
     page = client.get("/portfolio").text
-    assert 'id="rates-source"' in page and 'id="rates-status"' in page and 'app.js?v=91' in page
+    assert 'id="rates-source"' in page and 'id="rates-status"' in page and 'app.js?v=92' in page
 
 
 def test_unrealized_profit_comment_is_shared_and_count_matches(client):
@@ -422,9 +422,58 @@ def test_unrealized_profit_comment_is_shared_and_count_matches(client):
     for key in ("invested_usd", "value_usd", "profit_usd"):
         assert normal["summary"][key] == grouped["summary"][key] == stats[key]
     # Обе страницы используют одну функцию вывода и один текст, без разных обработчиков.
-    js = client.get("/static/app.js?v=91").text
+    js = client.get("/static/app.js?v=92").text
     assert js.count('без цены: ${s.unpriced} — нет ордеров, оценены в 0') == 1
     assert js.count('holdingTiles(s)') == 2
     assert 'holdingTiles(s,' not in js
     for path in ("/portfolio", "/stats"):
-        assert '/static/app.js?v=91' in client.get(path).text
+        assert '/static/app.js?v=92' in client.get(path).text
+
+
+def test_external_purchase_keeps_selected_currency_and_totals(client, tmp_path):
+    from steamfolio.collector import targets
+
+    login(client)
+    acc = client.post("/api/accounts", json={"name": "Основной"}).json()["id"]
+    trade = {"item": "Kilowatt Case", "account_id": acc, "currency": "USD",
+             "market": "buff163", "deal_currency": "CNY", "quantity": 2, "price": "70", "date": "2026-01-10"}
+    # Даже клиент со старым принудительным USD сохраняет выбранную валюту сделки.
+    response = client.post("/api/buy", json=trade)
+    assert response.status_code == 200
+    lot = response.json()["op_id"]
+    [row] = rows_of(client)
+    assert (row["currency"], row["buy_currency"], row["avg_price"], row["cost_usd"]) == ("CNY", "CNY", 70, 20)
+
+    conn = db.connect(tmp_path / "web.db")
+    assert set(targets(conn)[0].currencies) >= {Currency.CNY, Currency.USD}
+    ts = "2026-12-29T12:00:00+00:00"
+    with conn:
+        run = conn.execute("INSERT INTO collector_runs(started_at, finished_at, status) VALUES (?, ?, 'ok')", (ts, ts)).lastrowid
+        conn.execute("INSERT INTO fx_snapshots VALUES (?, ?, ?, 7, 0, 0)", (run, ts, int(Currency.CNY)))
+        conn.execute("INSERT INTO price_snapshots VALUES (?, ?, 'Kilowatt Case', ?, 1000, NULL, 'histogram')",
+                     (run, ts, int(Currency.USD)))
+    [row] = rows_of(client)
+    assert (row["currency"], row["price"], row["value_usd"]) == ("CNY", 70, 20)
+    with conn:
+        conn.execute("INSERT INTO price_snapshots VALUES (?, ?, 'Kilowatt Case', ?, 7100, NULL, 'histogram')",
+                     (run, ts, int(Currency.CNY)))
+    conn.close()
+    [row] = rows_of(client)
+    assert row["price"] == 71 and row["value_usd"] == 20
+    # Внешняя покупка не меняет вложения Steam и не входит в Total Steam.
+    summary = client.get("/api/stats").json()["summary"]
+    assert summary["invested_usd"] == 0 and summary["ext_invested_usd"] == 20 and summary["value_usd"] == 20
+    total = client.get("/api/stats/series?currency=TOTAL").json()
+    plus = client.get("/api/stats/series?currency=TOTAL_PLUS").json()
+    assert total["value"] == [] and plus["value"][-1][1] == 20 and plus["invested"][-1][1] == 0
+    ext = client.get("/api/stats/external?currency=CNY").json()
+    assert ext["points"][-1][1] == -140
+    assert client.get("/api/stats/external?currency=TOTAL").json()["points"][-1][1] == -20
+
+    # Продажа в Steam за другую валюту кошелька: цена/валюта продажи не подменяются валютой строки.
+    r = client.post("/api/sell", json={"lot_id": lot, "quantity": 1, "price": "800",
+                                     "date": "2026-02-01", "deal_currency": "RUB"})
+    assert r.status_code == 200, r.text
+    [closed] = rows_of(client, closed=True)
+    assert (closed["buy_currency"], closed["sale_currency"], closed["sale_price"]) == ("CNY", "RUB", 800)
+    assert rows_of(client)[0]["currency"] == "CNY"

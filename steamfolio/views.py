@@ -213,11 +213,12 @@ def portfolio(
 def steam_rates(conn: sqlite3.Connection) -> dict[str, Any]:
     """Курсы Steam последнего сбора и лоты, из которых они посчитаны, — чтобы их можно было проверить на площадке."""
     run = conn.execute(
-        "SELECT run_id, MAX(taken_at) FROM fx_snapshots GROUP BY run_id ORDER BY MAX(taken_at) DESC LIMIT 1"
+        "SELECT run_id, MAX(taken_at) FROM fx_snapshots GROUP BY run_id ORDER BY MAX(taken_at) DESC, run_id DESC LIMIT 1"
     ).fetchone()
     if run is None:
         return {"taken_at": None, "rates": [], "items": []}
     run_id, taken_at = run
+    origin = conn.execute("SELECT source, effective_at FROM fx_run_sources WHERE run_id = ?", (run_id,)).fetchone()
     rates = []
     for r in conn.execute("SELECT * FROM fx_snapshots WHERE run_id = ? ORDER BY currency", (run_id,)):
         currency = Currency(r["currency"])
@@ -229,7 +230,8 @@ def steam_rates(conn: sqlite3.Connection) -> dict[str, Any]:
         rates.append({
             "code": currency.name, "symbol": SYMBOLS[currency], "name": NAMES[currency],
             "rate": round(r["rate"], 4), "usd_per_unit": round(1 / r["rate"], 6) if r["rate"] else None,
-            "samples": r["samples"], "spread_pct": round(r["spread_pct"], 2),
+            "samples": r["samples"] if origin is None else None,
+            "spread_pct": round(r["spread_pct"], 2) if origin is None else None,
             "pct_1d": round((r["rate"] / day_ago[0] - 1) * 100, 2) if day_ago and day_ago[0] else None,
         })
     rates.sort(key=lambda x: USER_CURRENCIES.index(Currency[x["code"]]))
@@ -238,7 +240,9 @@ def steam_rates(conn: sqlite3.Connection) -> dict[str, Any]:
         item = items.setdefault(s["market_hash_name"], {"item": s["market_hash_name"], "url": listing_url(s["market_hash_name"]),
                                                           "prices": {}})
         item["prices"][Currency(s["currency"]).name] = _units(s["lowest_sell"])
-    return {"taken_at": taken_at, "rates": rates, "items": list(items.values())}
+    return {"taken_at": taken_at, "rates": rates, "items": list(items.values()),
+            "source": origin["source"] if origin else "steam_items",
+            "effective_at": origin["effective_at"] if origin else None}
 
 
 def sales(conn: sqlite3.Connection, ledger: Ledger, portfolio_id: int = 1, ops: list[Op] | None = None) -> dict[str, Any]:

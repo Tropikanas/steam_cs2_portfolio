@@ -63,7 +63,7 @@ def fetch_rate_price(http: SteamHttp, name: str, currency: Currency) -> int | No
     data = http.get_json(PRICE_OVERVIEW_URL, {
         "appid": 730, "country": "US", "language": "english",
         "currency": int(currency), "market_hash_name": name,
-    })
+    }, retry=False)
     if not isinstance(data, dict) or data.get("success") is not True:
         raise MarketError(f"priceoverview: неуспешный ответ для {name!r} {currency.name}")
     price = data.get("lowest_price")

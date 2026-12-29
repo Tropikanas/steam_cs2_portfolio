@@ -12,7 +12,7 @@ from steamfolio.market.http import SteamHttp
 from steamfolio.market.nameids import get_nameid
 from steamfolio.market.rate_prices import fetch_rate_price
 from steamfolio.market.sources import fetch_histogram, fetch_orderbook, fetch_price_history
-from steamfolio.market.types import MarketError, Quote
+from steamfolio.market.types import MarketError, Quote, RateLimited
 
 __all__ = ["Market", "MarketError", "Quote", "SteamHttp", "fetch_price_history", "listing_url"]
 
@@ -46,6 +46,8 @@ class Market:
         if item_nameid is not None:
             try:
                 return fetch_histogram(self._http, name, item_nameid, currency)
+            except RateLimited:
+                raise
             except MarketError as e:
                 log.warning("histogram не ответил для %r (%s), пробую orderbook", name, e)
         else:

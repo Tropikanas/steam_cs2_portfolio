@@ -73,7 +73,8 @@ class FakeHttp:
         self.response = response
         self.calls = []
 
-    def get_json(self, url, params):
+    def get_json(self, url, params, *, retry=True):
+        assert retry is False
         self.calls.append((url, params))
         return self.response
 
@@ -94,7 +95,7 @@ def test_no_lots_does_not_use_median_price():
 
 def test_collect_rates_from_new_source_writes_fresh_snapshots(conn, monkeypatch):
     monkeypatch.setattr(collector, "RATE_CURRENCIES", (Currency.RUB, Currency.EUR))
-    settings = replace(load_settings(), rate_items=("a", "b", "c", "cheap", "no-lots"),
+    settings = replace(load_settings(), rate_items=("cheap", "no-lots", "a", "b", "c"),
                        min_rate_item_usd=500, min_rate_samples=3)
     calls = []
 
@@ -112,7 +113,7 @@ def test_collect_rates_from_new_source_writes_fresh_snapshots(conn, monkeypatch)
                      (old_run, '2026-12-03T00:00:00+00:00', int(Currency.RUB), 80, 3, 0))
         run_id = conn.execute("INSERT INTO collector_runs(started_at, status) VALUES (?, 'running')", (db.utcnow(),)).lastrowid
     errors = []
-    assert collector._collect_rates(conn, RateMarket(), settings, run_id, errors)
+    assert collector._collect_item_rates(conn, RateMarket(), settings, run_id, errors)
     rows = conn.execute("SELECT currency, rate, samples FROM fx_snapshots WHERE run_id = ? ORDER BY currency", (run_id,)).fetchall()
     assert [tuple(r) for r in rows] == [(int(Currency.EUR), 0.9, 3), (int(Currency.RUB), 82, 3)]
     assert conn.execute("SELECT rate FROM fx_snapshots WHERE run_id = ?", (old_run,)).fetchone()[0] == 80

@@ -443,6 +443,14 @@ MIGRATIONS: list[str] = [
        OR (kind = 'transfer' AND json_extract(payload, '$.lot') IN (SELECT id FROM operations WHERE kind = 'buy' AND market <> 'steam'));
     UPDATE operations SET currency = 1 WHERE kind = 'buy' AND market <> 'steam';
     """,
+    # 15: происхождение курсов из внешнего публичного источника, не меняет ни одной старой записи.
+    """
+    CREATE TABLE fx_run_sources (
+        run_id INTEGER PRIMARY KEY REFERENCES collector_runs(id),
+        source TEXT NOT NULL CHECK (source IN ('marketdb')),
+        effective_at TEXT NOT NULL
+    );
+    """,
 ]
 
 

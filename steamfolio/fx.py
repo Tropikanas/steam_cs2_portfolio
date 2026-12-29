@@ -12,7 +12,7 @@ from decimal import Decimal
 
 import httpx
 
-from steamfolio.clock import msk_date, msk_day_end_utc
+from steamfolio.clock import msk_day_end_utc
 from steamfolio.currencies import Currency
 
 CBR_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
@@ -152,20 +152,21 @@ class FxResolver:
         self._cbr_fetch = cbr_fetch
         self._other_sources = other_sources
 
+    def steam_snapshot(self, currency: Currency, day: date):
+        return self._conn.execute(
+            """SELECT f.rate, f.taken_at, COALESCE(s.source, 'steam_items') AS provider
+               FROM fx_snapshots f LEFT JOIN fx_run_sources s ON s.run_id = f.run_id
+               WHERE f.currency = ? AND f.taken_at < ? ORDER BY f.taken_at DESC, f.run_id DESC LIMIT 1""",
+            (int(currency), msk_day_end_utc(day)),
+        ).fetchone()
+
     def rate(self, currency: Currency, day: date) -> tuple[Decimal, str]:
         """(единиц валюты за 1 USD, источник: usd | steam | cbr)."""
         if currency == Currency.USD:
             return Decimal(1), "usd"
-        first = self._conn.execute(
-            "SELECT MIN(taken_at) FROM fx_snapshots WHERE currency = ?", (int(currency),)
-        ).fetchone()[0]
-        if first is not None and day >= msk_date(first):
-            row = self._conn.execute(
-                """SELECT rate FROM fx_snapshots WHERE currency = ? AND taken_at < ?
-                   ORDER BY taken_at DESC LIMIT 1""",
-                (int(currency), msk_day_end_utc(day)),
-            ).fetchone()
-            return Decimal(str(row[0])), "steam"
+        row = self.steam_snapshot(currency, day)
+        if row is not None:
+            return Decimal(str(row["rate"])), "steam"
         return self._cbr(currency, day), "cbr"
 
     def real_rate(self, currency: Currency, day: date) -> tuple[Decimal, str]:

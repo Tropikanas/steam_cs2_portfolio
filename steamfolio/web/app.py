@@ -363,8 +363,14 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
     def fx_api(conn: Conn, user: User, currency: str, on: Date | None = None, market: str = markets.STEAM) -> dict[str, Any]:
         fx = journal(conn, user).fx
         get = fx.real_rate if markets.is_external(market) else fx.rate  # сторонний маркет — курс ЦБ
-        value, source = get(_cur(currency), on or today_msk())
-        return {"rate": float(value), "source": source}
+        cur, day = _cur(currency), on or today_msk()
+        value, source = get(cur, day)
+        result = {"rate": float(value), "source": source}
+        if source == "steam":
+            snapshot = fx.steam_snapshot(cur, day)
+            if snapshot:
+                result.update(taken_at=snapshot["taken_at"], provider=snapshot["provider"])
+        return result
 
     def _cur(code: str) -> Currency:
         return currency(code)

@@ -341,7 +341,10 @@ def test_help_page(client):
     assert '<b>График Total Steam</b>' in charts and '<b>График Total+</b>' in charts
     assert '<b>Повалютные графики (RUB, CNY…)</b>' in charts
     assert '<b>«Total Внешние»</b>' in charts
-    assert 'Считается по формуле:' in charts
+    assert ('на ТП Steam). Учитывает также предметы, купленные на внешних маркетах. Предметы оцениваются по наивысшему '
+            'ордеру на покупку в Steam. Если его нет — берётся 0. Стоимость портфеля до начала сбора цен сайтом '
+            'оценивается сайтом по истории продаж Steam и отражается пунктиром.' in charts)
+    assert 'это прогнозный итог Вашего инвестирования в Steam. Считается по формуле:</li>' in charts
     assert '<p class="help-indent"><b>«Итог в реальных деньгах»</b> = Баланс внешних маркетов' in charts
     assert 'Коэффициент вывода из Steam (от 0 до 1).' in charts
 

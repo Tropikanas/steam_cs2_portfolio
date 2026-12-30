@@ -145,6 +145,10 @@ class ChangeIn(BaseModel):
     currency: str | None = None
 
 
+class OrderDateIn(BaseModel):
+    date: Date
+
+
 class EditIn(BaseModel):
     date: Date | None = None
     item: str | None = None
@@ -431,6 +435,11 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
             currency=currency(body.currency) if body.currency else None)
         background.add_task(fetch_prices_now)  # новая валюта ордера — её цены сразу
         return {"op_id": op_id}
+
+    @app.post("/api/orders/{order_id}/date")
+    def change_order_date(order_id: int, body: OrderDateIn, conn: Conn, user: User) -> dict[str, Any]:
+        # Правка даты не требует нового сбора котировок и не перевыставляет ордер.
+        return {"order_id": journal(conn, user).change_order_date(order_id, body.date)}
 
     @app.post("/api/orders/{order_id}/remove")
     def remove_order(order_id: int, conn: Conn, user: User) -> dict[str, Any]:

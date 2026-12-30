@@ -341,6 +341,7 @@ def orders(conn: sqlite3.Connection, open_orders: list[Order], portfolio_id: int
             "account": account_names.get(o.account_id, "?"),
             "market_best": _units(market),
             "market_at": market_at,
+            "placed_on": o.placed_on.isoformat(),
             "market_source": market_source,
             "market_stale": market_at is not None and datetime.fromisoformat(market_at) < prices.now - STALE_AFTER,
             "outbid": market is not None and market > o.price,

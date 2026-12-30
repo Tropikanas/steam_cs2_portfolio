@@ -103,6 +103,23 @@ assert.equal(orderQuantity.value,undefined);
 assert.equal(orderQuantity.required,undefined); // field() requires it by default
 assert.equal(orderQuantity.type,"number");
 assert(orderQuantity.attrs.includes('min="1"') && orderQuantity.attrs.includes('step="1"'));
+const orderDate = captured.layout.flat().find(f=>f.name==="date");
+assert.equal(orderDate.label,"Дата размещения ордера");
+assert.equal(orderDate.type,"date");
+assert.equal(orderDate.value,"2026-12-30");
+assert(orderDate.attrs.includes('data-whole-date') && orderDate.attrs.includes('max='));
+// The date column is directly between market quote and account and renders the stored date.
+const ordersPageStart = code.indexOf("  function ordersPage(ids)");
+const colsStart = code.indexOf("    const columns = [",ordersPageStart);
+const colsEnd = code.indexOf("\n    ];",colsStart) + "\n    ];".length;
+const columnsScope = {accountNames:()=>[], date:s=>s.split("-").reverse().join(".")};
+const columns = vm.runInNewContext(code.slice(colsStart,colsEnd)+"\ncolumns",columnsScope);
+const idx = columns.findIndex(c=>c.id==="placed_on");
+assert.equal(columns[idx-1].id,"market");
+assert.equal(columns[idx+1].id,"account");
+assert.equal(columns[idx].filter,"date");
+assert.equal(columns[idx].html({placed_on:"2020-12-11"}),"11.12.2020");
+
 
 """
     subprocess.run([node, "-e", script, str(js)], check=True)

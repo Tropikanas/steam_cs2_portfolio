@@ -474,6 +474,13 @@ MIGRATIONS: list[str] = [
     WHERE kind = 'buy' AND market <> 'steam' AND deal_currency IS NOT NULL AND currency <> deal_currency;
     """,
 
+    # 17: календарная дата размещения ордера, отдельно от фактического времени ввода.
+    # У прежних записей восстанавливаем московскую дату из созданного ранее UTC timestamp.
+    """
+    ALTER TABLE orders ADD COLUMN placed_on TEXT;
+    UPDATE orders SET placed_on = date(created_at, '+3 hours') WHERE placed_on IS NULL;
+    """,
+
 ]
 
 

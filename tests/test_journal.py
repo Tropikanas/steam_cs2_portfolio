@@ -552,8 +552,8 @@ def test_migration_restores_external_lot_currency_without_reinterpreting_sales(c
     before = journal.ledger()
     before_ops = {op.id: (op.price, op.price_currency, op.fx_rate, op.fx_source, op.quantity, op.op_date)
                   for op in journal.ops() if op.kind in ("buy", "sell")}
-    conn.execute("PRAGMA user_version=15")
-    db.migrate(conn)
+    # Проверяем именно миграцию 16; последующие изменения схемы к этому тесту не относятся.
+    conn.executescript(f"BEGIN; {db.MIGRATIONS[15]} COMMIT;")
     assert all(journal.op(i).currency == CNY for i in (lot, usd_sale, rub_sale, transfer, arrival.id, ext_sale))
     assert {op.id: (op.price, op.price_currency, op.fx_rate, op.fx_source, op.quantity, op.op_date)
             for op in journal.ops() if op.kind in ("buy", "sell")} == before_ops
@@ -563,3 +563,18 @@ def test_migration_restores_external_lot_currency_without_reinterpreting_sales(c
         before.invested_usd, before.profit_usd, before.ext_invested_usd, before.ext_sold_usd)
     assert [(s.op_id, s.sale_currency, s.steam_profit_usd, s.profit_usd) for s in after.sales] == [
         (s.op_id, s.sale_currency, s.steam_profit_usd, s.profit_usd) for s in before.sales]
+
+
+def test_order_placement_date_migration_preserves_existing_orders(conn, journal, acc):
+    from steamfolio import db
+    old_order = journal.place_order(CASE, acc, RUB, 10, 5000, comment="старый")
+    # Simulate the actual v16 schema with a UTC timestamp close to Moscow midnight.
+    with conn:
+        conn.execute("UPDATE orders SET created_at='2026-12-29T22:30:00+00:00' WHERE id=?", (old_order,))
+        conn.execute("ALTER TABLE orders DROP COLUMN placed_on")
+        conn.execute("PRAGMA user_version=16")
+    db.migrate(conn)
+    [order] = journal.orders()
+    assert order.order_id == old_order and order.quantity == 10 and order.price == 5000
+    assert order.created_at == "2026-12-29T22:30:00+00:00"
+    assert order.placed_on == D("2026-12-30") and order.comment == "старый"

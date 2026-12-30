@@ -1366,6 +1366,8 @@ const SF = (() => {
           const badge = r.outbid ? (r.market_stale ? "перебит по старой цене" : converted ? "вероятно перебит" : "перебит") : "";
           return `<span class="${r.market_stale ? "stale" : ""}" title="${esc(tip)}">${converted && r.market_best != null ? "≈ " : ""}${money(r.market_best, r.currency)}${r.market_stale ? " ⏱" : ""}</span>${badge ? `<span class="badge">${badge}</span>` : ""}`;
         } },
+      { id: "placed_on", title: "Дата размещения ордера", key: "placed_on", filter: "date",
+        text: (r) => date(r.placed_on), html: (r) => date(r.placed_on) },
       { id: "account", title: "Аккаунт", key: "account", filter: "list", options: accountNames, values: (r) => [r.account],
         html: (r) => esc(r.account), bind: (td, r) => bindOrderEdit(td, r, "account_id") },
       { id: "comment", title: "Комментарий", key: "comment", cls: "comment", filter: true, html: (r) => esc(r.comment),
@@ -1448,6 +1450,7 @@ const SF = (() => {
             { name: "price", label: "Цена за штуку", inputmode: "decimal", attrs: 'pattern="[0-9 ]+([.,][0-9]{1,2})?"' }],
           [{ name: "currency", label: "Валюта", type: "select", options: currencyOptions(), value: store.get("currency", "RUB") },
             { name: "account_id", label: "Аккаунт", type: "select", options: accountOptions(), value: store.get("account", "") }],
+          { name: "date", label: "Дата размещения ордера", type: "date", value: today(), attrs: `max="${today()}" data-whole-date` },
           { name: "comment", label: "Комментарий", type: "textarea", required: false },
         ],
         onInput: (ctx) => {

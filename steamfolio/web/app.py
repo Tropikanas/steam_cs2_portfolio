@@ -127,6 +127,7 @@ class OrderIn(BaseModel):
     quantity: int
     price: str
     comment: str = ""
+    date: Date | None = None
 
 
 class FillIn(BaseModel):
@@ -411,7 +412,7 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
         check_item(conn, body.item)
         cur = currency(body.currency)
         order_id = journal(conn, user).place_order(body.item, body.account_id, cur, body.quantity,
-                                                   money(body.price), body.comment.strip())
+                                                   money(body.price), body.comment.strip(), placed_on=body.date)
         background.add_task(fetch_prices_now)
         return {"order_id": order_id}
 

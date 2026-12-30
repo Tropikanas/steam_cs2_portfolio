@@ -1,0 +1,97 @@
+"""Regression for purchase date fast entry, exercising actual JS key and click handlers."""
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+
+def test_purchase_form_empty_quantity_and_full_date_input():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is needed to exercise the date input")
+    js = Path(__file__).parents[1] / "steamfolio/web/static/app.js"
+    script = r"""
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const code = fs.readFileSync(process.argv[1], "utf8");
+
+// Minimal DOM for the actual date editor: track text, selection, events and native ISO value.
+class Element {
+  constructor() {
+    this.dataset = {}; this.handlers = {}; this.attributes = new Map();
+    this.classList = { add() {} };
+  }
+  addEventListener(type, cb) {(this.handlers[type] ??= []).push(cb)}
+  dispatchEvent(e) {for (const cb of this.handlers[e.type] || []) cb(e); return true;}
+  trigger(type, extra = {}) {const e = {type, preventDefault() {}, ...extra}; this.dispatchEvent(e);}
+  setAttribute(k,v) {this.attributes.set(k,v)}
+  getAttribute(k) {return this.attributes.get(k) ?? null}
+  hasAttribute(k) {return this.attributes.has(k)}
+  replaceWith() {}
+  append() {}
+}
+class Input extends Element {
+  constructor() {super(); this._value = ""; this.selectionStart = this.selectionEnd = 0;}
+  get value() {return this._value;}
+  set value(v) {this._value = String(v); this.selectionStart = this.selectionEnd = this._value.length;}
+  setSelectionRange(start,end) {this.selectionStart=start;this.selectionEnd=end;}
+  select() {this.setSelectionRange(0,this.value.length);}
+  setCustomValidity(s) {this.validationMessage=s;}
+  getBoundingClientRect() {return {left:20};}
+}
+const document = {createElement: tag => tag === "input" ? new Input() : new Element(), activeElement:null};
+const sandbox = {document, HTMLInputElement:Input, CALENDAR_ICON:"", Event:class {constructor(type){this.type=type}},
+    CustomEvent:class {constructor(type){this.type=type}}, getComputedStyle:()=>({paddingLeft:"6px"}),
+    setTimeout: fn=>fn(), Date};
+const start = code.indexOf("  const DATE_BLANKS =");
+const end = code.indexOf("  const todayIso =",start);
+vm.runInNewContext(code.slice(start,end),sandbox);
+function fixture(whole = true, initial = "2026-12-30") {
+  const native = new Input(); native.value = initial; native.required = true; native.max = "2026-12-30";
+  if (whole) native.setAttribute("data-whole-date","");
+  const text = sandbox.enhanceDate(native);
+  function click(pos, x=150) {
+    text.trigger("mousedown"); document.activeElement=text; text.trigger("focus");
+    text.setSelectionRange(pos,pos); text.trigger("mouseup",{clientX:x});
+  }
+  function type(s) {for (const key of s) text.trigger("keydown",{key});}
+  return {native,text,click,type};
+}
+let f = fixture();
+f.click(f.text.value.length);
+assert.equal(f.text.selectionStart, 0); assert.equal(f.text.selectionEnd, f.text.value.length);
+f.type("11122020");
+assert.equal(f.text.value,"11.12.2020"); assert.equal(f.native.value,"2020-12-11");
+assert.equal(f.text.validationMessage,"");
+// Clicking inside the month still selects only the month.
+f.click(4,45); assert.deepEqual([f.text.selectionStart,f.text.selectionEnd],[3,5]);
+f.type("09"); assert.equal(f.text.value,"11.09.2020");
+// Left padding, empty date and keyboard select-all support the same quick entry.
+f.click(0,22); assert.equal(f.text.selectionEnd,f.text.value.length);
+f.type("01022021"); assert.equal(f.native.value,"2021-02-01");
+f.click(f.text.value.length); f.text.trigger("keydown",{key:"Backspace"});
+assert.equal(f.native.value,""); assert.equal(f.text.value,"дд.мм.гггг");
+f.type("29022024"); assert.equal(f.native.value,"2024-02-29");
+f.click(f.text.value.length); f.text.trigger("paste",{clipboardData:{getData:()=> "11122020"}});
+assert.equal(f.native.value,"2020-12-11");
+// Invalid dates do not silently become valid or retain the prior hidden date.
+f.click(f.text.value.length); f.type("31022020");
+assert.equal(f.native.value,""); assert.notEqual(f.text.validationMessage,"");
+f = fixture(false);
+f.click(f.text.value.length); assert.deepEqual([f.text.selectionStart,f.text.selectionEnd],[6,10]);
+// Buy form layout: only the requested quantity default and purchase date are changed.
+let captured;
+const buyStart = code.indexOf("    function buyForm()");
+const buyEnd = code.indexOf("    const rowLabel",buyStart);
+const layoutScope = {openForm: opts=>{captured=opts}, marketFields:()=>[],
+  currencyOptions:()=>[], accountOptions:()=>[], store:{get:(_k,d)=>d}, today:()=>"2026-12-30", fxField:{}};
+vm.runInNewContext(code.slice(buyStart,buyEnd)+"\nbuyForm()",layoutScope);
+const fields = captured.layout.flat();
+const qty = fields.find(f=>f.name==="quantity"), date=fields.find(f=>f.name==="date");
+assert.equal(qty.value,undefined);
+assert.equal(qty.type,"number"); assert(qty.attrs.includes('min="1"')); assert(date.attrs.includes("data-whole-date"));
+assert.equal(date.value,"2026-12-30");
+"""
+    subprocess.run([node, "-e", script, str(js)], check=True)

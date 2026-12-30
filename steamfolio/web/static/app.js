@@ -843,7 +843,52 @@ const SF = (() => {
 
   // ---------- «Портфолио» ----------
 
+  // Две поверхности скроллят одну и ту же таблицу. Вторая — отдельная
+  // нативная полоса, которая остаётся внизу экрана, пока видна таблица.
+  function bindTableScrollbar(wrap, bar) {
+    if (!wrap || !bar) return;
+    const spacer = bar.firstElementChild;
+    const sync = () => {
+      const max = wrap.scrollWidth - wrap.clientWidth;
+      const show = wrap.clientWidth > 0 && max > 1;
+      bar.classList.toggle("hidden", !show);
+      if (!show) return;
+      // Учитываем рамки: максимальная прокрутка обоих элементов должна быть одинаковой.
+      spacer.style.width = `${bar.clientWidth + max}px`;
+      if (Math.abs(bar.scrollLeft - wrap.scrollLeft) > .5) bar.scrollLeft = wrap.scrollLeft;
+    };
+    wrap.classList.add("has-mirror-scroll");
+    wrap.addEventListener("scroll", () => {
+      if (!bar.classList.contains("hidden") && Math.abs(bar.scrollLeft - wrap.scrollLeft) > .5)
+        bar.scrollLeft = wrap.scrollLeft;
+    });
+    bar.addEventListener("scroll", () => {
+      if (!bar.classList.contains("hidden") && Math.abs(bar.scrollLeft - wrap.scrollLeft) > .5)
+        wrap.scrollLeft = bar.scrollLeft;
+    });
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(sync) : null;
+    resize?.observe(wrap);
+    let observed = null;
+    const watchTable = () => {
+      const inner = wrap.querySelector("table");
+      if (inner !== observed) {
+        if (observed) resize?.unobserve(observed);
+        if (inner) resize?.observe(inner);
+        observed = inner;
+      }
+      sync();
+    };
+    new MutationObserver(watchTable).observe(wrap, { childList: true });
+    window.addEventListener("resize", sync);
+    watchTable();
+  }
+
+  const portfolioComment = (comment, editable = true) => editable
+    ? `<span class="comment-preview comment-edit ${comment ? "" : "empty"}" tabindex="0">${esc(comment)}</span>`
+    : comment ? `<span class="comment-preview" tabindex="0">${esc(comment)}</span>` : "";
+
   function portfolioPage() {
+    bindTableScrollbar(document.getElementById("table"), document.getElementById("portfolio-scrollbar"));
     const collapse = document.getElementById("opt-collapse");
     // Вкладки страницы: «Текущий портфель», «Закрытые позиции», «Ордера» (выбранная — в адресе: #closed, #orders).
     const closed = { checked: false };
@@ -908,7 +953,7 @@ const SF = (() => {
       { id: "buy_market", title: "Маркет покупки", key: "buy_market", cls: "center", filter: "list", options: marketNames,
         values: (r) => [marketName(r.buy_market)], text: (r) => marketName(r.buy_market), html: (r) => marketBadge(r.buy_market) },
       { id: "comment", title: "Комментарий", key: "comment", cls: "comment", filter: true,
-        html: (r) => `<span class="comment-edit ${r.comment ? "" : "empty"}" tabindex="0">${esc(r.comment)}</span>`,
+        html: (r) => portfolioComment(r.comment),
         bind: (td, r) => bindComment(td, r, r.op_id) },  // комментарий продажи
       // Из какой позиции «Текущего портфеля» продано (не правится).
       { id: "position_no", title: "ID позиции", key: "position_no", cls: "num center", numeric: true, filter: true,
@@ -953,8 +998,7 @@ const SF = (() => {
         values: (r) => r.markets.map(marketName), text: (r) => r.markets.map(marketName).join(", "),
         html: (r) => r.markets.map(marketBadge).join(" "), bind: (td, r) => bindMarketEdit(td, r, "buy") },
       { id: "comment", title: "Комментарий", key: "comment", cls: "comment", filter: true,
-        html: (r) => collapse.checked ? esc(r.comment)
-          : `<span class="comment-edit ${r.comment ? "" : "empty"}" tabindex="0">${esc(r.comment)}</span>`,
+        html: (r) => portfolioComment(r.comment, !collapse.checked),
         bind: (td, r) => !collapse.checked && bindComment(td, r) },
       // «ID позиции» — номер строки; у объединённых строк его нет, колонка скрыта.
       ...(collapse.checked ? [] : [{ id: "position_no", title: "ID позиции", key: "position_no", cls: "num center", numeric: true,
@@ -1133,7 +1177,7 @@ const SF = (() => {
               r.comment = input.value.trim();
             } catch (e) { toast(e.message, true); }
           }
-          td.innerHTML = `<span class="comment-edit ${r.comment ? "" : "empty"}" tabindex="0">${esc(r.comment)}</span>`;
+          td.innerHTML = portfolioComment(r.comment);
           bindComment(td, r, opId);
         };
         input.addEventListener("keydown", (e) => {

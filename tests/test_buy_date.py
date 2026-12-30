@@ -107,19 +107,21 @@ assert(orderQuantity.attrs.includes('min="1"') && orderQuantity.attrs.includes('
 const orderDate = captured.layout.flat().find(f=>f.name==="date");
 assert.equal(orderDate.label,"Дата размещения ордера");
 assert.equal(orderDate.type,"date");
-assert.equal(orderDate.value,"2026-12-30");
-assert(orderDate.attrs.includes('data-whole-date') && orderDate.attrs.includes('max='));
+assert.equal(orderDate.value,undefined);
+assert.equal(orderDate.required,false);
+assert(orderDate.attrs.includes('data-whole-date') && orderDate.attrs.includes('data-allow-empty-date') && orderDate.attrs.includes('max='));
 // The date column is directly between market quote and account and renders the stored date.
 const ordersPageStart = code.indexOf("  function ordersPage(ids)");
 const colsStart = code.indexOf("    const columns = [",ordersPageStart);
 const colsEnd = code.indexOf("\n    ];",colsStart) + "\n    ];".length;
-const columnsScope = {accountNames:()=>[], date:s=>s.split("-").reverse().join(".")};
+const columnsScope = {accountNames:()=>[], date:s=>s ? s.split("-").reverse().join(".") : "—"};
 const columns = vm.runInNewContext(code.slice(colsStart,colsEnd)+"\ncolumns",columnsScope);
 const idx = columns.findIndex(c=>c.id==="placed_on");
 assert.equal(columns[idx-1].id,"market");
 assert.equal(columns[idx+1].id,"account");
 assert.equal(columns[idx].filter,"date");
 assert.equal(columns[idx].html({placed_on:"2020-12-11"}),"11.12.2020");
+assert.equal(columns[idx].html({placed_on:null}),"—");
 // Date cell delegates to the existing order editor and saves ONLY the selected date.
 let boundField;
 columnsScope.bindOrderEdit = (_td,_r,field)=>{boundField=field};
@@ -154,6 +156,38 @@ for (const key of "05042021") edited.trigger("keydown",{key});
 document.activeElement=null; edited.trigger("blur");
 assert.equal(calls.length,2);
 assert.equal(calls[1].body.date,"2021-04-05");
+// Delete, direct dash and pasted dash all explicitly clear an optional date.
+for (const key of ["Delete","-","—"]) {
+  runEdit(); edited=td.control._dateText;
+  edited.trigger("keydown",{key});
+  assert.equal(td.control.value,"");
+  edited.trigger("keydown",{key:"Enter"});
+  assert.equal(calls[calls.length-1].body.date,null);
+}
+runEdit(); edited=td.control._dateText;
+edited.trigger("paste",{clipboardData:{getData:()=> "—"}});
+document.activeElement=null; edited.trigger("blur");
+assert.equal(calls[calls.length-1].body.date,null);
+const priorCalls=calls.length;
+// Do not silently erase the old date on incomplete or invalid entry.
+runEdit(); edited=td.control._dateText;
+for (const key of "31022020") edited.trigger("keydown",{key});
+edited.trigger("keydown",{key:"Enter"});
+assert.equal(calls.length,priorCalls);
+// Unknown date can be edited to a known one.
+orderRow.placed_on=null;
+runEdit(); edited=td.control._dateText;
+for (const key of "11122020") edited.trigger("keydown",{key});
+edited.trigger("keydown",{key:"Enter"});
+assert.equal(calls[calls.length-1].body.date,"2020-12-11");
+// The actual form sends null, not an ISO date or empty string, if date is untouched.
+let submitted;
+layoutScope.api=async (method,url,body)=>{submitted=body};
+layoutScope.remember=()=>{};layoutScope.toast=()=>{};layoutScope.reload=async()=>{};
+captured.onSubmit({item:"Case",quantity:"2",price:"80",currency:"RUB",account_id:"1",date:""});
+assert.equal(submitted.date,null);
+assert.equal(submitted.quantity,2);
+
 
 
 

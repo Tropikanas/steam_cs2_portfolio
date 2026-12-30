@@ -146,7 +146,7 @@ class ChangeIn(BaseModel):
 
 
 class OrderDateIn(BaseModel):
-    date: Date
+    date: Date | None
 
 
 class EditIn(BaseModel):

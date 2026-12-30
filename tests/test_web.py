@@ -402,7 +402,7 @@ def test_marketdb_source_reaches_authenticated_rates_and_trade_form(client, tmp_
         "rate": 82.564, "source": "steam", "taken_at": at, "provider": "marketdb"}
     assert client.get("/api/fx?currency=RUB&on=2026-12-29&market=buff163").json() == {"rate": 80.0, "source": "cbr"}
     page = client.get("/portfolio").text
-    assert 'id="rates-source"' in page and 'id="rates-status"' in page and 'app.js?v=99' in page
+    assert 'id="rates-source"' in page and 'id="rates-status"' in page and 'app.js?v=100' in page
 
 
 def test_unrealized_profit_comment_is_shared_and_count_matches(client):
@@ -423,12 +423,12 @@ def test_unrealized_profit_comment_is_shared_and_count_matches(client):
     for key in ("invested_usd", "value_usd", "profit_usd"):
         assert normal["summary"][key] == grouped["summary"][key] == stats[key]
     # Обе страницы используют одну функцию вывода и один текст, без разных обработчиков.
-    js = client.get("/static/app.js?v=99").text
+    js = client.get("/static/app.js?v=100").text
     assert js.count('без цены: ${s.unpriced} — нет ордеров, оценены в 0') == 1
     assert js.count('holdingTiles(s)') == 2
     assert 'holdingTiles(s,' not in js
     for path in ("/portfolio", "/stats"):
-        assert '/static/app.js?v=99' in client.get(path).text
+        assert '/static/app.js?v=100' in client.get(path).text
 
 
 def test_external_purchase_keeps_selected_currency_and_totals(client, tmp_path):
@@ -482,7 +482,7 @@ def test_external_purchase_keeps_selected_currency_and_totals(client, tmp_path):
 
 def test_external_purchase_does_not_set_steam_wallet_currency(client):
     login(client)
-    js = client.get("/static/app.js?v=99").text
+    js = client.get("/static/app.js?v=100").text
     # В форме продажи купленного на маркете предмета используется выбранная ранее валюта Steam,
     # а не валюта покупки на внешнем маркете.
     assert 'marketFields("Маркет продажи", "steam", isExternal(r.market) ? store.get("currency", "RUB") : null)' in js
@@ -490,7 +490,6 @@ def test_external_purchase_does_not_set_steam_wallet_currency(client):
 
 
 def test_order_placement_date_stored_shown_and_preserved(client):
-    from steamfolio.clock import today_msk
     login(client)
     acc = client.post("/api/accounts", json={"name": "Основной"}).json()["id"]
     order = {"item": "Kilowatt Case", "account_id": acc, "currency": "RUB",
@@ -505,10 +504,10 @@ def test_order_placement_date_stored_shown_and_preserved(client):
     [row] = client.get("/api/orders").json()["rows"]
     assert row["quantity"] == 2 and row["placed_on"] == "2020-12-11"
     assert rows_of(client)[0]["first_buy_date"] == "2021-01-02"
-    # Старые клиенты без даты получают сегодняшнюю календарную дату, а будущее отклоняется.
+    # Если дата не указана, она остаётся неизвестной, а не подменяется датой ввода.
     new = client.post("/api/orders", json=order)
     assert new.status_code == 200
-    assert any(r["order_id"] == new.json()["order_id"] and r["placed_on"] == today_msk().isoformat()
+    assert any(r["order_id"] == new.json()["order_id"] and r["placed_on"] is None
                for r in client.get("/api/orders").json()["rows"])
     bad = client.post("/api/orders", json={**order, "date": "2099-12-31"})
     assert bad.status_code == 400 and "будущем" in bad.json()["error"]
@@ -532,3 +531,13 @@ def test_edit_order_placement_date_only(client):
     assert response.status_code == 422
     assert client.get("/api/orders").json()["rows"] == [after]
     assert client.get("/api/portfolio").json()["rows"] == []
+    # Явный null стирает только выбранную дату; остальные поля и ордер остаются.
+    response = client.post(f"/api/orders/{ident}/date", json={"date": None})
+    assert response.status_code == 200
+    [cleared] = client.get("/api/orders").json()["rows"]
+    assert cleared == {**after, "placed_on": None}
+    assert client.post(f"/api/orders/{ident}/change", json={"price": "81", "quantity": 3,
+                                                            "comment": "не менять"}).status_code == 200
+    assert client.get("/api/orders").json()["rows"][0]["placed_on"] is None
+    assert client.post(f"/api/orders/{ident}/date", json={"date": "2021-01-02"}).status_code == 200
+    assert client.get("/api/orders").json()["rows"][0]["placed_on"] == "2021-01-02"

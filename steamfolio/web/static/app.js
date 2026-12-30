@@ -45,7 +45,8 @@ const SF = (() => {
     text._dateNative = native;
 
     let seg = 0, typed = "";  // выбранный блок и набранные в нём цифры
-    const wholeDate = native.hasAttribute("data-whole-date");  // быстрый ввод в форме покупки
+    const wholeDate = native.hasAttribute("data-whole-date");  // быстрый ввод полной даты
+    const allowEmpty = native.hasAttribute("data-allow-empty-date");
     const fromIso = (iso) => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "";
     const show = () => { text.value = fromIso(valueProp.get.call(native)); typed = ""; };
     // Программная запись в скрытое поле (сброс фильтров, подстановка значения) — видна и в тексте.
@@ -99,6 +100,9 @@ const SF = (() => {
     };
     const pick = (i) => { finish(); commit(); seg = Math.max(0, Math.min(2, i)); select(); };
     const selectAll = () => { finish(); commit(); seg = 0; text.select(); };
+    const clearAll = () => { text.value = DATE_BLANK; typed = ""; seg = 0; commit(); text.select(); };
+    const isDash = (s) => s === "-" || s === "—" || s === "–";
+    const dashClears = (s) => allowEmpty && isDash(s) && (allSelected() || !text.value || text.value === DATE_BLANK);
     text._pick = pick;
     const segAt = (pos) => [0, 1, 2].find((i) => pos <= range(i)[1]) ?? 2;
 
@@ -152,13 +156,14 @@ const SF = (() => {
       // Enter сохраняет форму или ячейку — набранная одна цифра дня/месяца должна успеть стать «05».
       if (e.key === "Enter") { finish(); commit(); return; }
       if (/^\d$/.test(e.key)) { e.preventDefault(); digit(e.key); return; }
+      if (dashClears(e.key)) { e.preventDefault(); clearAll(); return; }
       const moves = { ArrowLeft: -1, ArrowRight: 1, ".": 1, "/": 1, ",": 1, "-": 1 };
       if (e.key in moves) { e.preventDefault(); pick(seg + moves[e.key]); return; }
       if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); step(e.key === "ArrowUp" ? 1 : -1); return; }
       if (e.key === "Backspace" || e.key === "Delete") {
         e.preventDefault();
         if (!text.value) return;
-        if (allSelected()) { text.value = DATE_BLANK; typed = ""; seg = 0; commit(); text.select(); return; }
+        if (allSelected()) { clearAll(); return; }
         put(seg, DATE_BLANKS[seg]);
         typed = "";
         commit();
@@ -171,12 +176,13 @@ const SF = (() => {
     text.addEventListener("beforeinput", (e) => {
       if (e.inputType === "insertText" && e.data) {
         e.preventDefault();
-        [...e.data].filter((c) => /\d/.test(c)).forEach(digit);
+        if (dashClears(e.data)) clearAll(); else [...e.data].filter((c) => /\d/.test(c)).forEach(digit);
       } else if (e.inputType !== "insertFromPaste") e.preventDefault();
     });
     text.addEventListener("paste", (e) => {
       e.preventDefault();
       const s = (e.clipboardData.getData("text") || "").trim();
+      if (allowEmpty && isDash(s)) { clearAll(); return; }
       const m = s.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/) || s.match(/^(\d{4})-(\d{2})-(\d{2})$/)
         || (wholeDate ? s.match(/^(\d{2})(\d{2})(\d{4})$/) : null);
       if (!m) return;
@@ -1397,7 +1403,7 @@ const SF = (() => {
         control.innerHTML = meta.accounts.filter((a) => !a.hidden || a.id === r.account_id)
           .map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
       }
-      if (field === "placed_on") { control.type = "date"; control.max = today(); control.setAttribute("data-whole-date", ""); }
+      if (field === "placed_on") { control.type = "date"; control.max = today(); control.setAttribute("data-whole-date", ""); control.setAttribute("data-allow-empty-date", ""); }
       if (field === "quantity") { control.type = "number"; control.min = 1; control.step = 1; }
       if (field === "price") control.inputMode = "decimal";
       control.value = orderValue(r, field);
@@ -1412,11 +1418,17 @@ const SF = (() => {
         if (done) return;
         done = true;
         const value = control.value.trim();
-        const empty = value === "" && field !== "comment";  // комментарий можно стереть
+        // Пустая дата — сознательно неизвестная дата, но неполный/некорректный ввод не стирает прежнюю.
+        if (commit && field === "placed_on" && input.validationMessage) {
+          toast(input.validationMessage, true);
+          table.render();
+          return;
+        }
+        const empty = value === "" && field !== "comment" && field !== "placed_on";
         if (!commit || empty || value === String(orderValue(r, field))) { table.render(); return; }
         try {
           if (field === "placed_on") {
-            await api("POST", `/api/orders/${r.order_id}/date`, { date: value });
+            await api("POST", `/api/orders/${r.order_id}/date`, { date: value || null });
             toast("Дата размещения изменена");
           } else {
             const body = { price: String(r.price), quantity: r.quantity, comment: r.comment || "" };
@@ -1463,7 +1475,7 @@ const SF = (() => {
             { name: "price", label: "Цена за штуку", inputmode: "decimal", attrs: 'pattern="[0-9 ]+([.,][0-9]{1,2})?"' }],
           [{ name: "currency", label: "Валюта", type: "select", options: currencyOptions(), value: store.get("currency", "RUB") },
             { name: "account_id", label: "Аккаунт", type: "select", options: accountOptions(), value: store.get("account", "") }],
-          { name: "date", label: "Дата размещения ордера", type: "date", value: today(), attrs: `max="${today()}" data-whole-date` },
+          { name: "date", label: "Дата размещения ордера", type: "date", required: false, attrs: `max="${today()}" data-whole-date data-allow-empty-date`, hint: "Необязательно (прочерк, если дата неизвестна)" },
           { name: "comment", label: "Комментарий", type: "textarea", required: false },
         ],
         onInput: (ctx) => {
@@ -1471,7 +1483,7 @@ const SF = (() => {
           ctx.info.innerHTML = `Сумма ордера: <b>${p != null && q ? money(p * q, ctx.el("currency").value) : "—"}</b>`;
         },
         onSubmit: async (v) => {
-          await api("POST", "/api/orders", { ...v, account_id: +v.account_id, quantity: +v.quantity });
+          await api("POST", "/api/orders", { ...v, account_id: +v.account_id, quantity: +v.quantity, date: v.date || null });
           remember(v);
           toast(`Ордер выставлен: ${v.item}`);
           await reload();

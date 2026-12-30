@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from steamfolio import markets
-from steamfolio.clock import msk_date, today_msk
+from steamfolio.clock import today_msk
 from steamfolio.currencies import USER_CURRENCIES, Currency
 from steamfolio.db import utcnow
 from steamfolio.fx import FxResolver
@@ -50,7 +50,7 @@ class Order:
     quantity: int  # сколько ещё не куплено
     comment: str
     created_at: str
-    placed_on: date
+    placed_on: date | None
 
     @property
     def total(self) -> int:
@@ -60,7 +60,7 @@ class Order:
     def from_row(cls, row: sqlite3.Row) -> Order:
         return cls(row["id"], row["market_hash_name"], row["account_id"], Currency(row["currency"]), row["price"],
                    row["quantity"], row["comment"], row["created_at"],
-                   date.fromisoformat(row["placed_on"]) if row["placed_on"] else msk_date(row["created_at"]))
+                   date.fromisoformat(row["placed_on"]) if row["placed_on"] else None)
 
 
 class Journal:
@@ -295,13 +295,12 @@ class Journal:
 
     def place_order(self, item: str, account_id: int, currency: Currency, quantity: int, price: int,
                     comment: str = "", placed_on: date | None = None) -> int:
-        placed_on = placed_on or today_msk()
-        self._check_trade(item, account_id, currency, quantity, price, placed_on)
+        self._check_trade(item, account_id, currency, quantity, price, placed_on or today_msk())
         with self.conn:
             return self.conn.execute(
                 """INSERT INTO orders (portfolio_id, market_hash_name, account_id, currency, quantity, price, comment,
                        created_at, placed_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (self.portfolio_id, item, account_id, int(currency), quantity, price, comment, utcnow(), placed_on.isoformat()),
+                (self.portfolio_id, item, account_id, int(currency), quantity, price, comment, utcnow(), placed_on.isoformat() if placed_on else None),
             ).lastrowid
 
     def change_order(self, order_id: int, price: int, quantity: int, comment: str | None = None,
@@ -318,14 +317,14 @@ class Journal:
             )
         return order_id
 
-    def change_order_date(self, order_id: int, placed_on: date) -> int:
+    def change_order_date(self, order_id: int, placed_on: date | None) -> int:
         """Исправить дату размещения ордера, не перевыставляя его и не меняя другие данные."""
         self._order(order_id)
-        if placed_on > today_msk():
+        if placed_on is not None and placed_on > today_msk():
             raise JournalError("Дата размещения ордера в будущем")
         with self.conn:
             self.conn.execute("UPDATE orders SET placed_on = ? WHERE id = ?",
-                              (placed_on.isoformat(), order_id))
+                              (placed_on.isoformat() if placed_on else None, order_id))
         return order_id
 
     def fill_order(self, order_id: int, quantity: int | None = None, op_date: date | None = None,

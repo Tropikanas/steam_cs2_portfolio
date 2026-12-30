@@ -520,6 +520,24 @@ const SF = (() => {
 
   // ---------- формы в диалогах ----------
 
+  // Клик по затемнённому фону закрывает диалог как «Отмена», но не сохраняет форму.
+  // Считаем и начало, и конец клика: выделение текста/перетаскивание из окна не закрывает его.
+  function bindBackdropDismiss(dlg) {
+    const outside = (e) => {
+      if (e.target !== dlg) return false;
+      const r = dlg.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    dlg.addEventListener("pointerdown", (e) => { pressedOutside = e.button === 0 && outside(e); });
+    dlg.addEventListener("pointercancel", () => { pressedOutside = false; });
+    dlg.addEventListener("click", (e) => {
+      const dismiss = pressedOutside && outside(e);
+      pressedOutside = false;
+      if (dismiss && dlg.open) dlg.close();
+    });
+  }
+
   function field(f) {
     const id = "f-" + f.name;
     const attrs = `id="${id}" name="${f.name}" ${f.required !== false ? "required" : ""} ${f.attrs || ""}`;
@@ -544,6 +562,7 @@ const SF = (() => {
    */
   function openForm({ title, layout, submit = "Сохранить", onSubmit, onInput, info = false }) {
     const dlg = document.createElement("dialog");
+    bindBackdropDismiss(dlg);
     dlg.innerHTML = `<form method="dialog" novalidate>
       <h2>${esc(title)}</h2>
       ${layout.map((x) => Array.isArray(x) ? `<div class="field-row">${x.map(field).join("")}</div>` : field(x)).join("")}
@@ -749,6 +768,7 @@ const SF = (() => {
 
   function accountsDialog(reload) {
     const dlg = document.createElement("dialog");
+    bindBackdropDismiss(dlg);
     document.body.append(dlg);
     dlg.addEventListener("close", () => { dlg.remove(); reload(); });
     async function draw() {

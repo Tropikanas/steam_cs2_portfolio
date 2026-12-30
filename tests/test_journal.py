@@ -578,3 +578,16 @@ def test_order_placement_date_migration_preserves_existing_orders(conn, journal,
     assert order.order_id == old_order and order.quantity == 10 and order.price == 5000
     assert order.created_at == "2026-12-29T22:30:00+00:00"
     assert order.placed_on == D("2026-12-30") and order.comment == "старый"
+
+
+def test_date_only_order_change_keeps_created_at_and_other_fields(journal, acc):
+    old_id = journal.place_order(CASE, acc, RUB, 10, 5000, comment="старт", placed_on=D("2020-12-11"))
+    old = order_state(journal, old_id)
+    journal.change_order_date(old_id, D("2020-11-11"))
+    changed = order_state(journal, old_id)
+    from dataclasses import replace
+    assert changed == replace(old, placed_on=D("2020-11-11"))
+    assert journal.ops() == []
+    with pytest.raises(JournalError, match="будущем"):
+        journal.change_order_date(old_id, D("2099-12-31"))
+    assert order_state(journal, old_id) == changed

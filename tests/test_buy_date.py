@@ -38,6 +38,7 @@ class Input extends Element {
   set value(v) {this._value = String(v); this.selectionStart = this.selectionEnd = this._value.length;}
   setSelectionRange(start,end) {this.selectionStart=start;this.selectionEnd=end;}
   select() {this.setSelectionRange(0,this.value.length);}
+  focus() {document.activeElement=this; this.trigger("focus");}
   setCustomValidity(s) {this.validationMessage=s;}
   getBoundingClientRect() {return {left:20};}
 }
@@ -119,6 +120,41 @@ assert.equal(columns[idx-1].id,"market");
 assert.equal(columns[idx+1].id,"account");
 assert.equal(columns[idx].filter,"date");
 assert.equal(columns[idx].html({placed_on:"2020-12-11"}),"11.12.2020");
+// Date cell delegates to the existing order editor and saves ONLY the selected date.
+let boundField;
+columnsScope.bindOrderEdit = (_td,_r,field)=>{boundField=field};
+columns[idx].bind({},{});
+assert.equal(boundField,"placed_on");
+const editStart = code.indexOf("    const orderValue",ordersPageStart);
+const editEnd = code.indexOf("    async function reload()",editStart);
+const calls = [];
+const orderRow = {order_id:12,placed_on:"2020-12-11",price:80,quantity:3,comment:"keep"};
+const td = {replaceChildren(el){this.control=el}};
+const editorScope = {document, enhanceDate:sandbox.enhanceDate, today:()=>"2026-12-30",
+  setTimeout: fn=>fn(), api:async (method,url,body)=>calls.push({method,url,body}),
+  reload:async()=>{}, toast:()=>{}, table:{render(){}} , td, r:orderRow};
+vm.runInNewContext(code.slice(editStart,editEnd),editorScope);
+const runEdit = ()=>editorScope.editOrderCell(td,orderRow,"placed_on");
+runEdit();
+let edited = td.control._dateText;
+assert.equal(td.control.type,"date");
+assert.equal(edited.value,"11.12.2020");
+assert.equal(edited.selectionStart,0); assert.equal(edited.selectionEnd,10);
+for (const key of "01022021") edited.trigger("keydown",{key});
+edited.trigger("keydown",{key:"Enter"});
+assert.equal(calls.length,1);
+assert.deepEqual(JSON.parse(JSON.stringify(calls[0])),{method:"POST",url:"/api/orders/12/date",body:{date:"2021-02-01"}});
+// Escape cancels and leaving the cell saves valid changes, likewise without any other fields.
+runEdit(); edited=td.control._dateText;
+for (const key of "02032021") edited.trigger("keydown",{key});
+edited.trigger("keydown",{key:"Escape"});
+assert.equal(calls.length,1);
+runEdit(); edited=td.control._dateText;
+for (const key of "05042021") edited.trigger("keydown",{key});
+document.activeElement=null; edited.trigger("blur");
+assert.equal(calls.length,2);
+assert.equal(calls[1].body.date,"2021-04-05");
+
 
 
 """

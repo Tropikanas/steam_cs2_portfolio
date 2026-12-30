@@ -1367,7 +1367,8 @@ const SF = (() => {
           return `<span class="${r.market_stale ? "stale" : ""}" title="${esc(tip)}">${converted && r.market_best != null ? "≈ " : ""}${money(r.market_best, r.currency)}${r.market_stale ? " ⏱" : ""}</span>${badge ? `<span class="badge">${badge}</span>` : ""}`;
         } },
       { id: "placed_on", title: "Дата размещения ордера", key: "placed_on", filter: "date",
-        text: (r) => date(r.placed_on), html: (r) => date(r.placed_on) },
+        text: (r) => date(r.placed_on), html: (r) => date(r.placed_on),
+        bind: (td, r) => bindOrderEdit(td, r, "placed_on") },
       { id: "account", title: "Аккаунт", key: "account", filter: "list", options: accountNames, values: (r) => [r.account],
         html: (r) => esc(r.account), bind: (td, r) => bindOrderEdit(td, r, "account_id") },
       { id: "comment", title: "Комментарий", key: "comment", cls: "comment", filter: true, html: (r) => esc(r.comment),
@@ -1396,14 +1397,16 @@ const SF = (() => {
         control.innerHTML = meta.accounts.filter((a) => !a.hidden || a.id === r.account_id)
           .map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
       }
+      if (field === "placed_on") { control.type = "date"; control.max = today(); control.setAttribute("data-whole-date", ""); }
       if (field === "quantity") { control.type = "number"; control.min = 1; control.step = 1; }
       if (field === "price") control.inputMode = "decimal";
       control.value = orderValue(r, field);
       control.className = "cell-editor";
       td.ondblclick = null;
       td.replaceChildren(control);
-      control.focus();
-      if (control.select) control.select();
+      const input = field === "placed_on" ? enhanceDate(control) : control;
+      input.focus();
+      if (input.select) input.select();
       let done = false;
       const finish = async (commit) => {
         if (done) return;
@@ -1411,22 +1414,32 @@ const SF = (() => {
         const value = control.value.trim();
         const empty = value === "" && field !== "comment";  // комментарий можно стереть
         if (!commit || empty || value === String(orderValue(r, field))) { table.render(); return; }
-        const body = { price: String(r.price), quantity: r.quantity, comment: r.comment || "" };
-        body[field] = field === "quantity" || field === "account_id" ? +value : value;
         try {
-          await api("POST", `/api/orders/${r.order_id}/change`, body);
-          toast("Ордер перевыставлен");
+          if (field === "placed_on") {
+            await api("POST", `/api/orders/${r.order_id}/date`, { date: value });
+            toast("Дата размещения изменена");
+          } else {
+            const body = { price: String(r.price), quantity: r.quantity, comment: r.comment || "" };
+            body[field] = field === "quantity" || field === "account_id" ? +value : value;
+            await api("POST", `/api/orders/${r.order_id}/change`, body);
+            toast("Ордер перевыставлен");
+          }
           await reload();
         } catch (e) {
           toast(e.message + (e.violations && e.violations.length ? ": " + e.violations.join("; ") : ""), true);
           table.render();
         }
       };
-      control.addEventListener("keydown", (e) => {
+      input.addEventListener("keydown", (e) => {
         if (e.key === "Enter") finish(true);
         if (e.key === "Escape") finish(false);
       });
-      control.addEventListener("blur", () => finish(true));
+      if (field === "placed_on") {
+        input.addEventListener("blur", () => setTimeout(() => {
+          if (document.activeElement !== input && !input._pickerOpen) finish(true);
+        }, 0));
+        input.addEventListener("datepicked", () => finish(true));
+      } else control.addEventListener("blur", () => finish(true));
       if (control.tagName === "SELECT") control.addEventListener("change", () => finish(true));
     }
 

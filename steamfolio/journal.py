@@ -318,6 +318,16 @@ class Journal:
             )
         return order_id
 
+    def change_order_date(self, order_id: int, placed_on: date) -> int:
+        """Исправить дату размещения ордера, не перевыставляя его и не меняя другие данные."""
+        self._order(order_id)
+        if placed_on > today_msk():
+            raise JournalError("Дата размещения ордера в будущем")
+        with self.conn:
+            self.conn.execute("UPDATE orders SET placed_on = ? WHERE id = ?",
+                              (placed_on.isoformat(), order_id))
+        return order_id
+
     def fill_order(self, order_id: int, quantity: int | None = None, op_date: date | None = None,
                    price: int | None = None, fx_rate: Decimal | None = None) -> int:
         """Ордер куплен (весь — quantity=None — или частично): новая строка в портфеле с комментарием ордера,

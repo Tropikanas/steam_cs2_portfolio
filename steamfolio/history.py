@@ -23,6 +23,7 @@ from steamfolio.db import utcnow
 from steamfolio.fx import cbr_rub_per_unit
 from steamfolio.ledger import Op, effective_ops
 from steamfolio.market import MarketError, SteamHttp, fetch_price_history
+from steamfolio.market.types import RateLimited
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +122,9 @@ def backfill(
             # Все прошедшие дни: история нужна и для точек сборов, когда предмет ещё не снимался.
             prices = daily_usd(currency, points, today_msk(), rub_rates)
             error = None
+        except RateLimited as e:
+            log.warning("Сбор истории остановлен: %s", e)
+            break
         except (MarketError, OSError, ValueError) as e:
             log.warning("История цен %r не загружена: %s", name, e)
             prices, error = {}, str(e)[:300]

@@ -35,9 +35,9 @@ class _Series:
         self.keys.append(key)
         self.values.append(value)
 
-    def at(self, key: str) -> Any:
+    def at(self, key: str, default: Any = None) -> Any:
         i = bisect.bisect_right(self.keys, key)
-        return self.values[i - 1] if i else None
+        return self.values[i - 1] if i else default
 
 
 def _load_snapshots(conn: sqlite3.Connection, items: set[str]) -> dict[tuple[str, int], _Series]:
@@ -47,7 +47,7 @@ def _load_snapshots(conn: sqlite3.Connection, items: set[str]) -> dict[tuple[str
     marks = ",".join("?" * len(items))
     rows = conn.execute(
         f"""SELECT market_hash_name, currency, taken_at, best_buy FROM price_snapshots
-            WHERE market_hash_name IN ({marks}) AND best_buy IS NOT NULL ORDER BY taken_at""",
+            WHERE market_hash_name IN ({marks}) ORDER BY taken_at""",
         tuple(items),
     )
     for name, currency, taken_at, best_buy in rows:
@@ -145,19 +145,23 @@ def series(
             return Decimal(0)
         return holding[2] if currency is not None else holding[1]
 
+    no_snapshot = object()  # отличается от подтверждённого пустого стакана (None)
+
     def price_usd(key: RowKey, ts: str) -> Decimal | None:
-        price = snapshots[(key.market_hash_name, int(Currency.USD))].at(ts)
-        if price is None and key.currency != Currency.USD:
+        price = snapshots[(key.market_hash_name, int(Currency.USD))].at(ts, no_snapshot)
+        if price is no_snapshot:
+            if key.currency == Currency.USD:
+                return None
             local = snapshots[(key.market_hash_name, int(key.currency))].at(ts)
             rate = rates[int(key.currency)].at(ts)
             return Decimal(local) / rate if local is not None and rate else None
         return None if price is None else Decimal(price)
 
     def price_local(key: RowKey, ts: str) -> Decimal | None:
-        """Лучший ордер в валюте строки; если его нет — из USD по курсу Steam."""
-        local = snapshots[(key.market_hash_name, int(key.currency))].at(ts)
-        if local is not None:
-            return Decimal(local)
+        """Лучший ордер в валюте строки; пересчёт из USD только до первого снимка этой валюты."""
+        local = snapshots[(key.market_hash_name, int(key.currency))].at(ts, no_snapshot)
+        if local is not no_snapshot:
+            return None if local is None else Decimal(local)
         usd = snapshots[(key.market_hash_name, int(Currency.USD))].at(ts)
         rate = Decimal(1) if key.currency == Currency.USD else rates[int(key.currency)].at(ts)
         return Decimal(usd) * rate if usd is not None and rate else None

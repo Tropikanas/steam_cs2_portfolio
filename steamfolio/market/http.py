@@ -1,4 +1,5 @@
 import logging
+import sqlite3
 import time
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -7,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from steamfolio import db
 from steamfolio.market.types import MarketError, RateLimited
 
 log = logging.getLogger(__name__)
@@ -18,7 +20,7 @@ RETRY_STATUSES = {500, 502, 503, 504}
 # Паузы при временных сетевых ошибках и 5xx. При 429 — отдельная пауза.
 BACKOFF = (15, 45, 90, 180)
 DEFAULT_COOLDOWN = 60.0
-MAX_COOLDOWN_WAIT = 120.0
+COOLDOWN_KEY = "steam_http_cooldown_until"
 
 
 def retry_after(value: str | None) -> float:
@@ -38,8 +40,10 @@ def retry_after(value: str | None) -> float:
 class SteamHttp:
     """HTTP-клиент для steamcommunity.com: пауза между запросами и повторы при отказе."""
 
-    def __init__(self, delay: float, proxy: str | None = None, backoff: tuple[float, ...] = BACKOFF):
+    def __init__(self, delay: float, proxy: str | None = None, backoff: tuple[float, ...] = BACKOFF, *,
+                 conn: sqlite3.Connection | None = None):
         self._delay = delay
+        self._conn = conn
         self._backoff = backoff
         self._last_request = 0.0
         self._cooldown_until = 0.0
@@ -65,7 +69,7 @@ class SteamHttp:
                 continue
             if response.status_code == 429:
                 seconds = retry_after(response.headers.get("Retry-After"))
-                self._cooldown_until = max(self._cooldown_until, time.monotonic() + seconds)
+                self._remember_cooldown(seconds)
                 raise RateLimited(seconds)
             if response.status_code in RETRY_STATUSES:
                 problem = f"HTTP {response.status_code}"
@@ -78,13 +82,34 @@ class SteamHttp:
                 problem = "ответ не JSON"
         raise MarketError(f"{problem} после {len(backoff)} повторов: {url}")
 
+    def _remember_cooldown(self, seconds: float) -> None:
+        self._cooldown_until = max(self._cooldown_until, time.monotonic() + seconds)
+        if self._conn is not None:
+            # Плановый сбор и веб-сбор создают разных клиентов/процессы.
+            # Общий срок паузы хранится в той же базе и не сокращается параллельной записью.
+            deadline = time.time() + seconds
+            with self._conn:
+                self._conn.execute(
+                    """INSERT INTO app_settings(key, value, updated_at) VALUES (?, ?, ?)
+                       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+                       WHERE CAST(app_settings.value AS REAL) < CAST(excluded.value AS REAL)""",
+                    (COOLDOWN_KEY, str(deadline), db.utcnow()),
+                )
+
+    def _check_cooldown(self) -> None:
+        wait = self._cooldown_until - time.monotonic()
+        if self._conn is not None:
+            deadline = db.get_setting(self._conn, COOLDOWN_KEY, 0)
+            wait = max(wait, float(deadline) - time.time())
+        if wait > 0:
+            raise RateLimited(wait)
+
     def _throttle(self) -> None:
-        cooldown = self._cooldown_until - time.monotonic()
-        if cooldown > MAX_COOLDOWN_WAIT:
-            raise RateLimited(cooldown)  # не спим часами и не запрашиваем раньше Retry-After
-        wait = max(cooldown, self._last_request + self._delay - time.monotonic())
+        self._check_cooldown()
+        wait = self._last_request + self._delay - time.monotonic()
         if wait > 0:
             time.sleep(wait)
+        self._check_cooldown()
         self._last_request = time.monotonic()
 
     def close(self) -> None:

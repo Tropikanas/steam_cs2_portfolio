@@ -221,7 +221,7 @@ def create_app(settings: Settings | None = None, cbr_fetch=None, on_demand_price
             conn = db.connect(settings.db_path)
             try:
                 wanted = collector.stale_targets(conn)
-                http = SteamHttp(settings.request_delay, settings.proxy)
+                http = SteamHttp(settings.request_delay, settings.proxy, conn=conn)
                 try:
                     if wanted:
                         collector.run_on_demand(conn, Market(conn, http), wanted)

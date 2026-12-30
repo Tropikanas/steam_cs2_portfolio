@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from steamfolio import markets
-from steamfolio.clock import today_msk
+from steamfolio.clock import msk_date, today_msk
 from steamfolio.currencies import USER_CURRENCIES, Currency
 from steamfolio.db import utcnow
 from steamfolio.fx import FxResolver
@@ -50,6 +50,7 @@ class Order:
     quantity: int  # сколько ещё не куплено
     comment: str
     created_at: str
+    placed_on: date
 
     @property
     def total(self) -> int:
@@ -58,7 +59,8 @@ class Order:
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Order:
         return cls(row["id"], row["market_hash_name"], row["account_id"], Currency(row["currency"]), row["price"],
-                   row["quantity"], row["comment"], row["created_at"])
+                   row["quantity"], row["comment"], row["created_at"],
+                   date.fromisoformat(row["placed_on"]) if row["placed_on"] else msk_date(row["created_at"]))
 
 
 class Journal:
@@ -292,13 +294,14 @@ class Journal:
     # ---------- ордера ----------
 
     def place_order(self, item: str, account_id: int, currency: Currency, quantity: int, price: int,
-                    comment: str = "") -> int:
-        self._check_trade(item, account_id, currency, quantity, price, today_msk())
+                    comment: str = "", placed_on: date | None = None) -> int:
+        placed_on = placed_on or today_msk()
+        self._check_trade(item, account_id, currency, quantity, price, placed_on)
         with self.conn:
             return self.conn.execute(
                 """INSERT INTO orders (portfolio_id, market_hash_name, account_id, currency, quantity, price, comment,
-                       created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                (self.portfolio_id, item, account_id, int(currency), quantity, price, comment, utcnow()),
+                       created_at, placed_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (self.portfolio_id, item, account_id, int(currency), quantity, price, comment, utcnow(), placed_on.isoformat()),
             ).lastrowid
 
     def change_order(self, order_id: int, price: int, quantity: int, comment: str | None = None,

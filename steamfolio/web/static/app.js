@@ -45,6 +45,7 @@ const SF = (() => {
     text._dateNative = native;
 
     let seg = 0, typed = "";  // выбранный блок и набранные в нём цифры
+    const wholeDate = native.hasAttribute("data-whole-date");  // быстрый ввод в форме покупки
     const fromIso = (iso) => iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "";
     const show = () => { text.value = fromIso(valueProp.get.call(native)); typed = ""; };
     // Программная запись в скрытое поле (сброс фильтров, подстановка значения) — видна и в тексте.
@@ -66,6 +67,7 @@ const SF = (() => {
       return [start, start + p[i].length];
     };
     const select = () => text.setSelectionRange(...range(seg));
+    const allSelected = () => wholeDate && text.value.length > 0 && text.selectionStart === 0 && text.selectionEnd === text.value.length;
     const part = (i) => parts()[i];
     const put = (i, s) => {
       const p = parts();
@@ -96,10 +98,13 @@ const SF = (() => {
       }
     };
     const pick = (i) => { finish(); commit(); seg = Math.max(0, Math.min(2, i)); select(); };
+    const selectAll = () => { finish(); commit(); seg = 0; text.select(); };
     text._pick = pick;
     const segAt = (pos) => [0, 1, 2].find((i) => pos <= range(i)[1]) ?? 2;
 
     function digit(ch) {
+      // Первая цифра после выделения всей даты заменяет её, затем работают прежние автопереходы между блоками.
+      if (allSelected()) { text.value = DATE_BLANK; seg = 0; typed = ""; }
       if (!text.value) text.value = DATE_BLANK;
       typed += ch;
       put(seg, typed);  // только набранное, без нулей впереди
@@ -126,11 +131,20 @@ const SF = (() => {
       text._pickerOpen = false;
       if (!text.value) text.value = DATE_BLANK;
       // Клавиатурой (Tab, двойной щелчок по ячейке) — с дня; щелчком — блок под курсором (его выделит mouseup).
-      if (!clicking) setTimeout(() => { if (document.activeElement === text) select(); }, 0);
+      if (!clicking) setTimeout(() => { if (document.activeElement === text) wholeDate ? selectAll() : select(); }, 0);
     });
-    text.addEventListener("mouseup", () => {
+    text.addEventListener("mouseup", (e) => {
       clicking = false;
-      pick(wasBlank ? 0 : segAt(text.selectionStart ?? 0));
+      const pos = text.selectionStart ?? 0;
+      // Нажатие справа от надписи ставит курсор после последней цифры. Пустое поле и
+      // пустое место слева также выделяют всю дату; на самой надписи остаётся правка блока.
+      const left = text.getBoundingClientRect().left + parseFloat(getComputedStyle(text).paddingLeft || "0");
+      if (wholeDate && (wasBlank || allSelected()
+          || (pos === text.selectionEnd && (pos === text.value.length || (pos === 0 && e.clientX <= left))))) {
+        selectAll();
+        return;
+      }
+      pick(wasBlank ? 0 : segAt(pos));
     });
     text.addEventListener("blur", () => { finish(); if (text.value === DATE_BLANK) text.value = ""; commit(); });
     text.addEventListener("keydown", (e) => {
@@ -144,6 +158,7 @@ const SF = (() => {
       if (e.key === "Backspace" || e.key === "Delete") {
         e.preventDefault();
         if (!text.value) return;
+        if (allSelected()) { text.value = DATE_BLANK; typed = ""; seg = 0; commit(); text.select(); return; }
         put(seg, DATE_BLANKS[seg]);
         typed = "";
         commit();
@@ -162,7 +177,8 @@ const SF = (() => {
     text.addEventListener("paste", (e) => {
       e.preventDefault();
       const s = (e.clipboardData.getData("text") || "").trim();
-      const m = s.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/) || s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const m = s.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/) || s.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+        || (wholeDate ? s.match(/^(\d{2})(\d{2})(\d{4})$/) : null);
       if (!m) return;
       const [d, mo, y] = m[1].length === 4 ? [m[3], m[2], m[1]] : [m[1], m[2], m[3]];
       text.value = `${d.padStart(2, "0")}.${mo.padStart(2, "0")}.${y}`;
@@ -1150,11 +1166,11 @@ const SF = (() => {
         layout: [
           { name: "item", label: "Предмет", type: "item" },
           marketFields("Маркет покупки", "steam"),
-          [{ name: "quantity", label: "Количество", type: "number", attrs: 'min="1" step="1"', value: 1 },
+          [{ name: "quantity", label: "Количество", type: "number", attrs: 'min="1" step="1"' },
             { name: "price", label: "Цена за штуку", inputmode: "decimal", attrs: 'pattern="[0-9 ]+([.,][0-9]{1,2})?"' }],
           [{ name: "currency", label: "Валюта", type: "select", options: currencyOptions(), value: store.get("currency", "RUB") },
             { name: "account_id", label: "Аккаунт", type: "select", options: accountOptions(), value: store.get("account", "") }],
-          { name: "date", label: "Дата покупки", type: "date", value: today(), attrs: `max="${today()}"` },
+          { name: "date", label: "Дата покупки", type: "date", value: today(), attrs: `max="${today()}" data-whole-date` },
           fxField,
           { name: "comment", label: "Комментарий", type: "textarea", required: false },
         ],

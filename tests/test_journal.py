@@ -591,3 +591,18 @@ def test_date_only_order_change_keeps_created_at_and_other_fields(journal, acc):
     with pytest.raises(JournalError, match="будущем"):
         journal.change_order_date(old_id, D("2099-12-31"))
     assert order_state(journal, old_id) == changed
+
+
+def test_unknown_order_date_survives_reload_change_and_partial_fill(journal, acc):
+    ident = journal.place_order(CASE, acc, RUB, 10, 5000, comment="без даты")
+    original = order_state(journal, ident)
+    assert original.placed_on is None
+    journal.change_order(ident, 5100, 10)
+    assert order_state(journal, ident).placed_on is None
+    journal.change_order_date(ident, D("2020-12-11"))
+    assert order_state(journal, ident).placed_on == D("2020-12-11")
+    journal.change_order_date(ident, None)
+    cleared = order_state(journal, ident)
+    assert cleared.placed_on is None and cleared.created_at == original.created_at
+    journal.fill_order(ident, quantity=1, op_date=D("2021-01-02"))
+    assert order_state(journal, ident).placed_on is None and order_state(journal, ident).quantity == 9

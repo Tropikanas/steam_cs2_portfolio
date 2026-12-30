@@ -93,5 +93,16 @@ const qty = fields.find(f=>f.name==="quantity"), date=fields.find(f=>f.name==="d
 assert.equal(qty.value,undefined);
 assert.equal(qty.type,"number"); assert(qty.attrs.includes('min="1"')); assert(date.attrs.includes("data-whole-date"));
 assert.equal(date.value,"2026-12-30");
+// New order uses the same blank required quantity, not a prefilled 1.
+const orderStart = code.indexOf("    function orderForm()");
+const orderEnd = code.indexOf("    function fillForm",orderStart);
+vm.runInNewContext(code.slice(orderStart,orderEnd)+"\norderForm()",layoutScope);
+assert.equal(captured.title,"Новый ордер");
+const orderQuantity = captured.layout.flat().find(f=>f.name==="quantity");
+assert.equal(orderQuantity.value,undefined);
+assert.equal(orderQuantity.required,undefined); // field() requires it by default
+assert.equal(orderQuantity.type,"number");
+assert(orderQuantity.attrs.includes('min="1"') && orderQuantity.attrs.includes('step="1"'));
+
 """
     subprocess.run([node, "-e", script, str(js)], check=True)

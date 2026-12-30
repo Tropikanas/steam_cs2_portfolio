@@ -1444,7 +1444,7 @@ const SF = (() => {
         info: true,
         layout: [
           { name: "item", label: "Предмет", type: "item" },
-          [{ name: "quantity", label: "Количество", type: "number", attrs: 'min="1" step="1"', value: 1 },
+          [{ name: "quantity", label: "Количество", type: "number", attrs: 'min="1" step="1"' },
             { name: "price", label: "Цена за штуку", inputmode: "decimal", attrs: 'pattern="[0-9 ]+([.,][0-9]{1,2})?"' }],
           [{ name: "currency", label: "Валюта", type: "select", options: currencyOptions(), value: store.get("currency", "RUB") },
             { name: "account_id", label: "Аккаунт", type: "select", options: accountOptions(), value: store.get("account", "") }],

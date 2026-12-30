@@ -191,6 +191,22 @@ main { padding: 16px; max-width: 1600px; margin: 0 auto; }
   overflow-x: auto; background: var(--surface); border: 1px solid var(--border);
   border-radius: 10px; box-shadow: var(--shadow);
 }
+/* Отдельная горизонтальная полоса прокрутки остаётся у нижнего края окна
+   в пределах текущей таблицы; обычная прокрутка колесом/тачпадом сохраняется. */
+.portfolio-table-shell { position: relative; min-width: 0; }
+#table.has-mirror-scroll { scrollbar-width: none; }
+#table.has-mirror-scroll::-webkit-scrollbar { display: none; }
+.portfolio-scrollbar {
+  position: sticky; bottom: 0; z-index: 4; width: 100%; height: 22px;
+  overflow-x: auto; overflow-y: hidden; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 0 0 7px 7px;
+  scrollbar-color: var(--muted) var(--surface-2);
+}
+.portfolio-scrollbar > div { height: 1px; }
+.portfolio-scrollbar:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.portfolio-scrollbar::-webkit-scrollbar { height: 15px; }
+.portfolio-scrollbar::-webkit-scrollbar-track { background: var(--surface-2); }
+.portfolio-scrollbar::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 6px; border: 2px solid var(--surface-2); }
 table { border-collapse: separate; border-spacing: 0; width: 100%; }
 th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; background: var(--surface); }
 th { position: sticky; top: 0; text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -262,6 +278,17 @@ td.comment { min-width: 140px; max-width: 260px; }
 .comment-edit { cursor: text; display: block; min-height: 20px; border-radius: 4px; padding: 1px 4px; margin: -1px -4px; }
 .comment-edit:hover { background: var(--surface); outline: 1px dashed var(--border); }
 .comment-edit.empty::before { content: "добавить"; color: var(--muted); font-size: 12px; }
+/* Длинный комментарий не меняет обычную высоту строки и ширину колонки.
+   Полный текст раскрывается только при наведении на комментарий (или фокусе с клавиатуры). */
+#table td.comment { width: 220px; min-width: 140px; max-width: 260px; }
+#table .comment-preview {
+  display: block; min-width: 0; max-width: 240px; min-height: 20px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#table .comment-preview:not(.empty):hover,
+#table .comment-preview:not(.empty):focus-visible {
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; text-overflow: clip;
+}
 td.comment input { width: 100%; }
 .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); margin-left: 4px; }
 .empty-state { padding: 32px; text-align: center; color: var(--muted); }

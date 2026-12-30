@@ -35,7 +35,7 @@ def cmd_collect(conn: sqlite3.Connection, settings: Settings, args: argparse.Nam
             catalog.refresh(conn, settings.proxy)
         except Exception as e:
             log.warning("Не удалось обновить справочник предметов: %r", e)
-    http = SteamHttp(settings.request_delay, settings.proxy)
+    http = SteamHttp(settings.request_delay, settings.proxy, conn=conn)
     try:
         run_id = collector.run(conn, Market(conn, http), settings)
         ops = [Op.from_row(r) for r in conn.execute("SELECT * FROM operations ORDER BY id")]

@@ -31,16 +31,24 @@ class Target:
 def targets(conn: sqlite3.Connection) -> list[Target]:
     """Предметы портфеля и ордеров — в валютах их строк и в USD; tracked_items — в основных валютах."""
     needed: dict[str, set[Currency]] = {}
+    open_items: set[str] = set()
+    order_items: set[str] = set()
+    tracked_count = 0
     for (portfolio_id,) in conn.execute("SELECT id FROM portfolios").fetchall():
         rows = conn.execute("SELECT * FROM operations WHERE portfolio_id = ?", (portfolio_id,)).fetchall()
         ledger = replay([Op.from_row(r) for r in rows])
-        orders = conn.execute("SELECT market_hash_name, currency FROM orders WHERE portfolio_id = ?", (portfolio_id,))
+        orders = conn.execute("SELECT market_hash_name, currency FROM orders WHERE portfolio_id = ?", (portfolio_id,)).fetchall()
+        open_items.update(p.key.market_hash_name for p in ledger.open_positions)
+        order_items.update(o["market_hash_name"] for o in orders)
         for item, currency in [(p.key.market_hash_name, p.key.currency) for p in ledger.open_positions] + [
             (o["market_hash_name"], Currency(o["currency"])) for o in orders
         ]:
             needed.setdefault(item, set()).update((currency, Currency.USD))
     for (item,) in conn.execute("SELECT market_hash_name FROM tracked_items ORDER BY rowid").fetchall():
+        tracked_count += 1
         needed.setdefault(item, set()).update(MAIN_CURRENCIES)
+    log.info("Очередь цен: предметов в позициях %d, в ордерах %d, явных отслеживаемых %d; всего %d предметов, %d пар предмет/валюта",
+             len(open_items), len(order_items), tracked_count, len(needed), sum(len(c) for c in needed.values()))
     return [
         Target(item, tuple(c for c in USER_CURRENCIES if c in currencies)) for item, currencies in needed.items()
     ]
@@ -208,6 +216,7 @@ def _collect_prices(
 ) -> tuple[int, int]:
     rates = latest_rates(conn)
     total = ok = consecutive_failures = 0
+    limited = False
     for target in targets(conn) if wanted is None else wanted:
         for currency in target.currencies:
             total += 1
@@ -216,6 +225,7 @@ def _collect_prices(
             try:
                 quote = market.quote(target.market_hash_name, currency)
             except RateLimited as e:
+                limited = True
                 consecutive_failures = MAX_CONSECUTIVE_FAILURES
                 problems.append(f"Сбор цен остановлен: {e}")
                 continue
@@ -242,7 +252,7 @@ def _collect_prices(
                        VALUES (?, ?, ?, ?, ?, ?, ?)""",
                     (run_id, utcnow(), target.market_hash_name, int(currency), best_buy, lowest_sell, source),
                 )
-    if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+    if consecutive_failures >= MAX_CONSECUTIVE_FAILURES and not limited:
         problems.append(f"{MAX_CONSECUTIVE_FAILURES} отказов подряд — запуск прерван (возможна блокировка IP)")
     return total, ok
 

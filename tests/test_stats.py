@@ -391,3 +391,37 @@ def test_series_item_without_orders_is_zero_after_tracking_starts(conn, journal,
     assert [y for _, y in s["value"]] == [6.0, 0.0]
     assert [y for _, y in s["value_estimate"]][0] == 6.0  # 27.09, до сбора цен — по истории продаж
     assert {y for _, y in s["invested"]} == {2.0}  # вложено не меняется
+
+def test_series_confirmed_empty_orderbook_replaces_old_price(conn, journal, acc):
+    journal.buy(AK, acc, USD, 2, 800, D("2026-09-27"))
+    run_with_prices(conn, "2026-09-28T06:00:00+00:00", {(AK, USD): 1000})
+    run_with_prices(conn, "2026-09-29T06:00:00+00:00", {(AK, USD): None})
+    # Следующий запрос AK не удался: нет нового снимка. Сохраняется последнее подтверждённое отсутствие ордеров.
+    run_with_prices(conn, "2026-09-30T06:00:00+00:00", {(CASE, USD): 10})
+    now = datetime(2026, 9, 30, 6, tzinfo=UTC)
+    for currency in [None, USD]:
+        s = stats.series(conn, journal.ops(), now=now, currency=currency)
+        assert [y for _, y in s["value"]] == [20.0, 0.0, 0.0]
+    summary = stats.summary(conn, replay(journal.ops()))
+    assert summary["value_usd"] == 0 and summary["unpriced"] == 1
+
+
+def test_series_currency_fallback_only_until_first_snapshot(conn, journal, acc):
+    journal.buy(AK, acc, RUB, 1, 8000, D("2026-09-27"))
+    t1 = "2026-09-28T06:00:00+00:00"
+    run_with_prices(conn, t1, {(AK, RUB): 80000})
+    with conn:
+        run = conn.execute("SELECT id FROM collector_runs WHERE finished_at=?", (t1,)).fetchone()[0]
+        conn.execute("INSERT INTO fx_snapshots VALUES (?, ?, ?, 80, 0, 0)", (run, t1, int(RUB)))
+    # USD до первого снимка: допустима оценка по местной котировке; затем явное отсутствие ордера — 0.
+    run_with_prices(conn, "2026-09-29T06:00:00+00:00", {(AK, USD): None})
+    now = datetime(2026, 9, 29, 6, tzinfo=UTC)
+    s = stats.series(conn, journal.ops(), now=now)
+    assert [y for _, y in s["value"]] == [10.0, 0.0]
+    summary = stats.summary(conn, replay(journal.ops()))
+    assert summary["value_usd"] == 0 and summary["unpriced"] == 1
+    # В RUB пустой снимок также должен перебить предыдущую цену, даже при положительном снимке USD.
+    run_with_prices(conn, "2026-09-30T06:00:00+00:00", {(AK, USD): 1000, (AK, RUB): None})
+    now = datetime(2026, 9, 30, 6, tzinfo=UTC)
+    s = stats.series(conn, journal.ops(), now=now, currency=RUB)
+    assert [y for _, y in s["value"]] == [800.0, 800.0, 0.0]

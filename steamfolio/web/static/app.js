@@ -229,11 +229,14 @@ const SF = (() => {
     `<div class="card stat"><div class="label"><span>${label}</span>${tip ? `<span class="tip-icon" data-tip="${esc(tip)}" tabindex="0" aria-label="${esc(tip)}">?</span>` : ""}</div><div class="value">${value}</div>${scope ? `<div class="scope">${esc(scope)}</div>` : ""}${extra}</div>`;
   const STEAM_SCOPE = "по Steam'у", STEAM_MONEY = "денег Steam", REAL_MONEY = "реальных денег";
   // Текущие позиции: одни и те же три плитки на Портфолио и в Статистике.
+  const unpricedNote = (s) => !s.unpriced ? "" : s.unpriced_missing
+    ? `<div class="small muted">без цены: ${s.unpriced} — ${s.unpriced_missing === s.unpriced ? "котировки не получены" : `нет ордеров: ${s.unpriced - s.unpriced_missing}; котировки не получены: ${s.unpriced_missing}`}, оценены в 0</div>`
+    : `<div class="small muted">без цены: ${s.unpriced} — нет ордеров, оценены в 0</div>`;
   const holdingTiles = (s) =>
     statTile("Вложено в текущие позиции", money(s.invested_usd, "USD"), { tip: TIPS.invested, scope: STEAM_MONEY })
     + statTile("Текущая стоимость", money(s.value_usd, "USD"), { tip: TIPS.value, scope: STEAM_SCOPE })
     + statTile(s.profit_usd < 0 ? "Нереализованный убыток" : "Нереализованная прибыль", signedUsd(s.profit_usd),
-      { tip: TIPS.unrealized, scope: STEAM_SCOPE, extra: s.unpriced ? `<div class="small muted">без цены: ${s.unpriced} — нет ордеров, оценены в 0</div>` : "" });
+      { tip: TIPS.unrealized, scope: STEAM_SCOPE, extra: unpricedNote(s) });
   // Реализованная прибыль/убыток: одна и та же плитка в Статистике и в «Закрытых позициях».
   const realizedTile = (s) => statTile(s.total_profit_usd < 0 ? "Реализованный убыток" : "Реализованная прибыль",
     signedUsd(s.total_profit_usd), { tip: TIPS.totalProfit, scope: STEAM_MONEY });
@@ -908,9 +911,14 @@ const SF = (() => {
       { id: "currency", title: "Валюта", key: "currency", filter: true, html: (r) => r.currency,
         bind: (td, r) => bindEdit(td, r, "currency") },
       { id: "price", title: "Текущая цена", key: "price", cls: "num", numeric: true, filter: true,
-        html: (r) => r.price_stale
-          ? `<span class="stale" title="Цена устарела: снята ${esc(dateTime(r.price_at))}. Обновится при ближайшем сборе цен (раз в 6 часов)">${money(r.price, r.currency)} ⏱</span>`
-          : `<span title="${isExternal(r.market) ? "Лучший ордер на покупку в Steam" : "Лучший ордер на покупку"}, снят ${esc(dateTime(r.price_at))}">${money(r.price, r.currency)}</span>` },
+        html: (r) => {
+          const converted = r.price_source?.endsWith("_converted");
+          const tip = !r.price_at ? "Котировка пока не получена (не подтверждает отсутствие ордеров)"
+            : (r.price == null ? "На момент снимка ордеров на покупку не было" : "Лучший ордер на покупку в Steam")
+              + (converted ? " · пересчитано по курсу Steam" : "") + ", снимок " + dateTime(r.price_at)
+              + (r.price_stale ? " · данные устарели" : "");
+          return `<span class="${r.price_stale ? "stale" : ""}" title="${esc(tip)}">${converted && r.price != null ? "≈ " : ""}${money(r.price, r.currency)}${r.price_stale ? " ⏱" : ""}</span>`;
+        } },
       { id: "pct_avg", title: collapse.checked ? "% к средней" : "% к цене покупки", key: "pct_avg", cls: "num", numeric: true, filter: true,
         html: (r) => isExternal(r.market) ? `<span class="muted dash-tip" title="${esc(EXTERNAL_PCT_TIP)}">—</span>` : pct(r.pct_avg) },
       { id: "pct_1d", title: "% сутки", key: "pct_1d", cls: "num", numeric: true, filter: true, html: (r) => pct(r.pct_1d) },
@@ -1335,7 +1343,13 @@ const SF = (() => {
       { id: "currency", title: "Валюта", key: "currency", filter: true, html: (r) => r.currency,
         bind: (td, r) => bindOrderEdit(td, r, "currency") },
       { id: "market", title: "Лучший ордер на площадке", key: "market_best", cls: "num", numeric: true, filter: true,
-        html: (r) => `<span title="снят ${esc(dateTime(r.market_at))}">${money(r.market_best, r.currency)}</span>${r.outbid ? '<span class="badge">перебит</span>' : ""}` },
+        html: (r) => {
+          const converted = r.market_source?.endsWith("_converted");
+          const tip = !r.market_at ? "Котировка пока не получена" : "Снимок " + dateTime(r.market_at)
+            + (converted ? " · пересчитано по курсу Steam" : "") + (r.market_stale ? " · данные устарели" : "");
+          const badge = r.outbid ? (r.market_stale ? "перебит по старой цене" : converted ? "вероятно перебит" : "перебит") : "";
+          return `<span class="${r.market_stale ? "stale" : ""}" title="${esc(tip)}">${converted && r.market_best != null ? "≈ " : ""}${money(r.market_best, r.currency)}${r.market_stale ? " ⏱" : ""}</span>${badge ? `<span class="badge">${badge}</span>` : ""}`;
+        } },
       { id: "account", title: "Аккаунт", key: "account", filter: "list", options: accountNames, values: (r) => [r.account],
         html: (r) => esc(r.account), bind: (td, r) => bindOrderEdit(td, r, "account_id") },
       { id: "comment", title: "Комментарий", key: "comment", cls: "comment", filter: true, html: (r) => esc(r.comment),

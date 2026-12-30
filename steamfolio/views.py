@@ -40,13 +40,17 @@ class Prices:
     conn: sqlite3.Connection
     now: datetime
 
-    def latest(self, item: str, currency: Currency) -> tuple[int | None, str | None]:
+    def latest_observation(self, item: str, currency: Currency) -> tuple[int | None, str | None, str | None]:
         row = self.conn.execute(
-            """SELECT best_buy, taken_at FROM price_snapshots WHERE market_hash_name = ? AND currency = ?
+            """SELECT best_buy, taken_at, source FROM price_snapshots WHERE market_hash_name = ? AND currency = ?
                ORDER BY taken_at DESC LIMIT 1""",
             (item, int(currency)),
         ).fetchone()
-        return (row[0], row[1]) if row else (None, None)
+        return (row[0], row[1], row[2]) if row else (None, None, None)
+
+    def latest(self, item: str, currency: Currency) -> tuple[int | None, str | None]:
+        price, taken_at, _ = self.latest_observation(item, currency)
+        return price, taken_at
 
     def at(self, item: str, currency: Currency, moment: datetime) -> int | None:
         row = self.conn.execute(
@@ -132,7 +136,7 @@ def portfolio(
 
     rows = []
     invested = value = Decimal(0)
-    unpriced = 0
+    unpriced = unpriced_missing = 0
     for group in groups.values():
         first = group[0]
         name, currency = first.key.market_hash_name, first.key.currency
@@ -140,7 +144,7 @@ def portfolio(
         cost = sum((p.cost for p in group), Decimal(0))
         cost_usd = sum((p.cost_usd for p in group), Decimal(0))
         avg = cost / quantity if quantity else None
-        price, price_at = prices.latest(name, currency)
+        price, price_at, price_source = prices.latest_observation(name, currency)
         group_markets = list(dict.fromkeys(deal(p)[0] for p in group))
         external = markets.is_external(group_markets[0])
         # До первого снимка в выбранной валюте внешней покупки показана оценка по USD
@@ -148,7 +152,7 @@ def portfolio(
         if external and price_at is None and currency != Currency.USD and currency in rates:
             usd_price, usd_at = prices.latest(name, Currency.USD)
             if usd_price is not None:
-                price, price_at = Decimal(usd_price) * Decimal(str(rates[currency])), usd_at
+                price, price_at, price_source = Decimal(usd_price) * Decimal(str(rates[currency])), usd_at, "usd_converted"
         buy_currency = deal(first)[1]
         row: dict[str, Any] = {
             "item": name,
@@ -162,6 +166,7 @@ def portfolio(
             "currency": currency.name,
             "price": _units(price),
             "price_at": price_at,
+            "price_source": price_source,
             # Цена давно не обновлялась (сбор её пропускал) — на сайте помечается.
             "price_stale": price_at is not None and datetime.fromisoformat(price_at) < now - STALE_AFTER,
             # Цена покупки на стороннем маркете — в реальных деньгах, с ценой Steam её не сравнить.
@@ -192,11 +197,13 @@ def portfolio(
             # Контур Steam: купленное на маркете для Steam «бесплатно» — вложено 0, без цены оценка 0.
             if not external:
                 invested += cost_usd
-            price_usd, _ = prices.latest(name, Currency.USD)
-            if price_usd is None and price is not None and (currency == Currency.USD or currency in rates):
+            price_usd, usd_at = prices.latest(name, Currency.USD)
+            if usd_at is None and price is not None and (currency == Currency.USD or currency in rates):
                 price_usd = Decimal(price) / Decimal(str(rates.get(currency, 1)))
             if price_usd is None:
                 unpriced += len(group)  # без цены считаем открытые позиции, а не визуально объединённые строки
+                if usd_at is None and (price_at is None or price is not None):
+                    unpriced_missing += len(group)  # не было снимка/курса; отсутствие ордеров не подтверждено
             else:
                 value += Decimal(price_usd) * quantity
             row["value_usd"] = _units(Decimal(price_usd) * quantity) if price_usd is not None else None
@@ -210,6 +217,7 @@ def portfolio(
             "value_usd": _units(value),
             "profit_usd": _units(value - invested),
             "unpriced": unpriced,
+            "unpriced_missing": unpriced_missing,
             **external_summary(ledger),
         },
         "last_update": last_update(conn),
@@ -317,7 +325,7 @@ def orders(conn: sqlite3.Connection, open_orders: list[Order], portfolio_id: int
     rows = []
     reserved = Decimal(0)
     for o in open_orders:
-        market, market_at = prices.latest(o.market_hash_name, o.currency)
+        market, market_at, market_source = prices.latest_observation(o.market_hash_name, o.currency)
         rate = Decimal(1) if o.currency == Currency.USD else Decimal(str(rates[o.currency])) if o.currency in rates else None
         if rate:
             reserved += Decimal(o.total) / rate
@@ -333,6 +341,8 @@ def orders(conn: sqlite3.Connection, open_orders: list[Order], portfolio_id: int
             "account": account_names.get(o.account_id, "?"),
             "market_best": _units(market),
             "market_at": market_at,
+            "market_source": market_source,
+            "market_stale": market_at is not None and datetime.fromisoformat(market_at) < prices.now - STALE_AFTER,
             "outbid": market is not None and market > o.price,
             "total": _units(o.total),
             "comment": o.comment,

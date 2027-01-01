@@ -18,7 +18,8 @@ from steamfolio.journal import Order
 from steamfolio.ledger import Ledger, Op, Position
 from steamfolio.market import listing_url
 
-# Снимок «24 ч назад» может быть сделан чуть позже: сбор идёт раз в 6 часов со случайной задержкой.
+# Ближайший снимок около нужного момента: сбор идёт раз в 6 часов со случайной задержкой.
+# Если в допустимом окне нет снимка, изменение за период неизвестно.
 SNAPSHOT_TOLERANCE = timedelta(hours=3)
 PERIODS = {"pct_1d": timedelta(days=1), "pct_7d": timedelta(days=7), "pct_30d": timedelta(days=30)}
 
@@ -53,10 +54,14 @@ class Prices:
         return price, taken_at
 
     def at(self, item: str, currency: Currency, moment: datetime) -> int | None:
+        # Время снимков хранится в UTC с точностью до секунды.
+        moment = moment.astimezone(UTC).replace(microsecond=0)
         row = self.conn.execute(
-            """SELECT best_buy FROM price_snapshots WHERE market_hash_name = ? AND currency = ? AND taken_at <= ?
-               ORDER BY taken_at DESC LIMIT 1""",
-            (item, int(currency), (moment + SNAPSHOT_TOLERANCE).isoformat(timespec="seconds")),
+            """SELECT best_buy FROM price_snapshots WHERE market_hash_name = ? AND currency = ?
+               AND taken_at BETWEEN ? AND ?
+               ORDER BY ABS(unixepoch(taken_at) - unixepoch(?)), taken_at DESC, run_id DESC LIMIT 1""",
+            (item, int(currency), (moment - SNAPSHOT_TOLERANCE).isoformat(timespec="seconds"),
+             (moment + SNAPSHOT_TOLERANCE).isoformat(timespec="seconds"), moment.isoformat(timespec="seconds")),
         ).fetchone()
         return row[0] if row else None
 

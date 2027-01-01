@@ -99,6 +99,59 @@ def test_period_is_empty_without_old_enough_history(conn, journal, acc):
     assert row["pct_1d"] is None and row["pct_7d"] is None and row["pct_30d"] is None
 
 
+def test_periods_do_not_reuse_a_remote_snapshot(conn, journal, acc):
+    item = "Recoil Case"
+    journal.buy(item, acc, RUB, 1, 90, date(2026, 9, 1))
+    snapshot(conn, item, RUB, 90, NOW - timedelta(days=40))
+    snapshot(conn, item, RUB, 100, NOW - timedelta(hours=1))
+    # Other currencies must not fill any baseline gap.
+    for days in (1, 7, 30):
+        snapshot(conn, item, USD, 90, NOW - timedelta(days=days))
+    [row] = views.portfolio(conn, journal.ledger(), now=NOW)["rows"]
+    assert row["price"] == 1.0
+    assert [row[c] for c in views.PERIODS] == [None, None, None]
+
+
+def test_equal_period_changes_with_actual_equal_baselines(conn, journal, acc):
+    journal.buy(CASE, acc, RUB, 1, 90, date(2026, 9, 1))
+    for days in (1, 7, 30):
+        snapshot(conn, CASE, RUB, 90, NOW - timedelta(days=days))
+    snapshot(conn, CASE, RUB, 100, NOW - timedelta(hours=1))
+    [row] = views.portfolio(conn, journal.ledger(), now=NOW)["rows"]
+    assert [row[c] for c in views.PERIODS] == [11.11, 11.11, 11.11]
+
+
+@pytest.mark.parametrize("offset, expected", [
+    (-10801, None), (-10800, 90), (10800, 90), (10801, None),
+])
+def test_period_baseline_tolerance(conn, offset, expected):
+    target = NOW - timedelta(days=1)
+    snapshot(conn, CASE, RUB, 90, target + timedelta(seconds=offset))
+    assert views.Prices(conn, NOW).at(CASE, RUB, target) == expected
+
+
+def test_period_selects_nearest_not_latest_in_window(conn):
+    target = NOW - timedelta(days=7)
+    snapshot(conn, CASE, RUB, 90, target - timedelta(minutes=30))
+    snapshot(conn, CASE, RUB, 80, target + timedelta(hours=2))
+    assert views.Prices(conn, NOW).at(CASE, RUB, target) == 90
+    # Prefer the newer observation on exact ties.
+    snapshot(conn, CASE, RUB, 95, target + timedelta(minutes=30))
+    assert views.Prices(conn, NOW).at(CASE, RUB, target) == 95
+
+
+@pytest.mark.parametrize("empty", [None, 0])
+def test_period_does_not_skip_nearest_empty_book(conn, journal, acc, empty):
+    journal.buy(CASE, acc, RUB, 1, 90, date(2026, 9, 1))
+    target = NOW - timedelta(days=1)
+    snapshot(conn, CASE, RUB, 90, target - timedelta(hours=1))
+    snapshot(conn, CASE, RUB, empty, target)
+    snapshot(conn, CASE, RUB, 95, target + timedelta(hours=1))
+    snapshot(conn, CASE, RUB, 100, NOW - timedelta(hours=1))
+    [row] = views.portfolio(conn, journal.ledger(), now=NOW)["rows"]
+    assert row["pct_1d"] is None
+
+
 def test_collapse_accounts_weighted_average(conn, journal, acc, acc2):
     journal.buy(CASE, acc, RUB, 1, 1000, date(2026, 10, 1))
     journal.buy(CASE, acc2, RUB, 3, 2000, date(2026, 10, 5))

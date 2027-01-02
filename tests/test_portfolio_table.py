@@ -15,7 +15,10 @@ def test_portfolio_comment_and_scrollbar_styles():
     css = CSS.read_text()
     assert ".portfolio-scrollbar {" in css
     bar = css.split(".portfolio-scrollbar {", 1)[1].split("}", 1)[0]
-    assert "position: sticky" in bar and "bottom: 0" in bar and "overflow-x: auto" in bar
+    assert "position: sticky" in bar and "bottom: 0" in bar
+    assert '.portfolio-scrollbar input[type="range"]' in css
+    template = (ROOT / "steamfolio/web/templates/portfolio.html").read_text()
+    assert 'type="range"' in template and 'aria-controls="table"' in template
     preview = css.split("#table .comment-preview {", 1)[1].split("}", 1)[0]
     assert "white-space: nowrap" in preview and "overflow: hidden" in preview and "text-overflow: ellipsis" in preview
     hover = css.split("#table .comment-preview:not(.empty):focus-visible {", 1)[1].split("}", 1)[0]
@@ -53,7 +56,10 @@ function element(width, scrollWidth) {
     trigger(type){handlers[type]()}};
 }
 const wrap=element(500,1500), bar=element(498,498);
-bar.firstElementChild={style:{}};
+const slider=element(486,486);
+slider.style={setProperty(name,value){this[name]=value}};
+slider.value="0";
+bar.querySelector=()=>slider;
 let table={id:1};
 wrap.querySelector=()=>table;
 const sandbox={ResizeObserver:FakeResizeObserver,MutationObserver:FakeMutationObserver,
@@ -61,20 +67,25 @@ const sandbox={ResizeObserver:FakeResizeObserver,MutationObserver:FakeMutationOb
 vm.runInNewContext(code.slice(start,end)+"\nglobalThis.comments = portfolioComment;",sandbox);
 sandbox.bindTableScrollbar(wrap,bar);
 assert(wrap.classList.contains("has-mirror-scroll"));
-assert(!bar.classList.contains("hidden")); assert.equal(bar.firstElementChild.style.width,"1498px");
-wrap.scrollLeft=450; wrap.trigger("scroll"); assert.equal(bar.scrollLeft,450);
-bar.scrollLeft=820; bar.trigger("scroll"); assert.equal(wrap.scrollLeft,820);
+assert(!bar.classList.contains("hidden")); assert.equal(slider.max,"1000");
+assert.equal(slider.disabled,false); assert.equal(slider.style["--scroll-thumb"],"162px");
+wrap.scrollLeft=450; wrap.trigger("scroll"); assert.equal(slider.value,"450");
+slider.value="820"; slider.trigger("input"); assert.equal(wrap.scrollLeft,820);
+slider.value="1000"; slider.trigger("input"); assert.equal(wrap.scrollLeft,1000);
+slider.value="0"; slider.trigger("input"); assert.equal(wrap.scrollLeft,0);
 // After table redraw or column/content reflow, resize the mirrored logical range.
 const old=table; table={id:2}; wrap.scrollWidth=1900; mutation();
-assert.equal(bar.firstElementChild.style.width,"1898px");
+assert.equal(slider.max,"1400");
 assert(resizeEvents.some(([name,el])=>name==="unobserve"&&el===old));
 assert(resizeEvents.some(([name,el])=>name==="observe"&&el===table));
 // When no horizontal overflow or when another subtab is selected, hide the bar.
 // When the viewport grows/shrinks or the portfolio is shown again, restore it.
 wrap.scrollWidth=500;resizer();assert(bar.classList.contains("hidden"));
+assert(slider.disabled);assert(!wrap.classList.contains("has-mirror-scroll"));
 wrap.scrollWidth=1600;wrap.clientWidth=0;resizer();assert(bar.classList.contains("hidden"));
 wrap.clientWidth=700;bar.clientWidth=698;resizer();assert(!bar.classList.contains("hidden"));
-assert.equal(bar.firstElementChild.style.width,"1598px");
+assert.equal(slider.max,"900");assert(!slider.disabled);
+slider.value="900";slider.trigger("input");assert.equal(wrap.scrollLeft,900);
 // Full text remains in the markup for hover, including line breaks and escaped characters.
 const long="a".repeat(300)+"\n<comment>";
 const normal=sandbox.comments(long,true);

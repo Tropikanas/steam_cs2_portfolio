@@ -841,28 +841,31 @@ const SF = (() => {
 
   // ---------- «Портфолио» ----------
 
-  // Две поверхности скроллят одну и ту же таблицу. Вторая — отдельная
-  // нативная полоса, которая остаётся внизу экрана, пока видна таблица.
+  // Закреплённый ползунок управляет реальной прокруткой таблицы.
+  // В отличие от второй нативной полосы, не зависит от системных overlay-scrollbar.
   function bindTableScrollbar(wrap, bar) {
     if (!wrap || !bar) return;
-    const spacer = bar.firstElementChild;
-    const sync = () => {
-      const max = wrap.scrollWidth - wrap.clientWidth;
-      const show = wrap.clientWidth > 0 && max > 1;
-      bar.classList.toggle("hidden", !show);
-      if (!show) return;
-      // Учитываем рамки: максимальная прокрутка обоих элементов должна быть одинаковой.
-      spacer.style.width = `${bar.clientWidth + max}px`;
-      if (Math.abs(bar.scrollLeft - wrap.scrollLeft) > .5) bar.scrollLeft = wrap.scrollLeft;
+    const slider = bar.querySelector('input[type="range"]');
+    if (!slider) return;
+    const reflectScroll = () => {
+      slider.value = String(wrap.scrollLeft);
     };
-    wrap.classList.add("has-mirror-scroll");
-    wrap.addEventListener("scroll", () => {
-      if (!bar.classList.contains("hidden") && Math.abs(bar.scrollLeft - wrap.scrollLeft) > .5)
-        bar.scrollLeft = wrap.scrollLeft;
-    });
-    bar.addEventListener("scroll", () => {
-      if (!bar.classList.contains("hidden") && Math.abs(bar.scrollLeft - wrap.scrollLeft) > .5)
-        wrap.scrollLeft = bar.scrollLeft;
+    const sync = () => {
+      const max = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+      const show = wrap.clientWidth > 0 && max > 0;
+      bar.classList.toggle("hidden", !show);
+      wrap.classList.toggle("has-mirror-scroll", show);
+      slider.disabled = !show;
+      slider.max = String(max);
+      if (!show) return;
+      // Ползунок всегда имеет видимый и удобный для перетаскивания бегунок.
+      slider.style.setProperty("--scroll-thumb", `${Math.max(32, Math.round(slider.clientWidth * wrap.clientWidth / wrap.scrollWidth))}px`);
+      reflectScroll();
+    };
+    wrap.addEventListener("scroll", reflectScroll);
+    slider.addEventListener("input", () => {
+      wrap.scrollLeft = Number(slider.value);
+      reflectScroll();
     });
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(sync) : null;
     resize?.observe(wrap);

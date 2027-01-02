@@ -224,11 +224,9 @@ const SF = (() => {
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const num = (v, d = 2) => v == null ? "—" : Number(v).toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d });
-  // Средняя цена может быть дробнее копейки — показываем до 4 знаков, но не меньше 2.
-  const numFlex = (v) => v == null ? "—" : Number(v).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(v) < 1 ? 4 : 2 });
-  const money = (v, cur, flex = false) => {
+  const money = (v, cur) => {
     if (v == null) return "—";
-    const n = flex ? numFlex(Math.abs(v)) : num(Math.abs(v));
+    const n = num(Math.abs(v));
     const minus = v < 0 ? "−" : "";
     return cur === "USD" ? minus + "$" + n : minus + n + " " + (SIGN[cur] || cur);
   };
@@ -929,7 +927,7 @@ const SF = (() => {
       { id: "quantity", title: "Продано, шт.", key: "quantity", cls: "num", numeric: true, filter: true, html: (r) => num(r.quantity, 0),
         bind: (td, r) => bindSaleEdit(td, r, "quantity") },
       { id: "avg", title: "Цена покупки", key: "avg_price", cls: "num", numeric: true, filter: true,
-        html: (r) => `<span title="в USD по курсу на дату покупки: ${money(r.avg_price_usd, "USD", true)}">${money(r.avg_price, r.buy_currency, true)}</span>` },
+        html: (r) => `<span title="в USD по курсу на дату покупки: ${money(r.avg_price_usd, "USD")}">${money(r.avg_price, r.buy_currency)}</span>` },
       { id: "sale_price", title: "Цена продажи", key: "sale_price", cls: "num", numeric: true, filter: true,
         html: (r) => money(r.sale_price, r.sale_currency), bind: (td, r) => bindSaleEdit(td, r, "price") },
       { id: "first", title: "Дата покупки", key: "first_buy_date", filter: "date", text: (r) => date(r.first_buy_date), html: (r) => date(r.first_buy_date) },
@@ -971,7 +969,7 @@ const SF = (() => {
       { id: "quantity", title: "Кол-во", key: "quantity", cls: "num", numeric: true, filter: true, html: (r) => num(r.quantity, 0),
         bind: (td, r) => bindEdit(td, r, "quantity") },
       { id: "avg", title: collapse.checked ? "Средняя цена" : "Цена покупки", key: "avg_price", cls: "num", numeric: true, filter: true,
-        html: (r) => `<span title="${r.avg_price_usd != null ? "в USD по курсу на дату покупки: " + money(r.avg_price_usd, "USD", true) : ""}">${money(r.avg_price, r.buy_currency, true)}</span>`,
+        html: (r) => `<span title="${r.avg_price_usd != null ? "в USD по курсу на дату покупки: " + money(r.avg_price_usd, "USD") : ""}">${money(r.avg_price, r.buy_currency)}</span>`,
         bind: (td, r) => bindEdit(td, r, "price") },
       { id: "first", title: collapse.checked ? "Первая покупка" : "Дата покупки", key: "first_buy_date", filter: "date",
         text: (r) => date(r.first_buy_date), html: (r) => date(r.first_buy_date), bind: (td, r) => bindEdit(td, r, "date") },
@@ -1250,7 +1248,7 @@ const SF = (() => {
       });
     }
 
-    const rowLabel = (r) => `${esc(r.item)} · ${esc(r.account)} · покупка от ${date(r.first_buy_date)} по ${money(r.avg_price, r.buy_currency, true)}${
+    const rowLabel = (r) => `${esc(r.item)} · ${esc(r.account)} · покупка от ${date(r.first_buy_date)} по ${money(r.avg_price, r.buy_currency)}${
       isExternal(r.market) ? " на " + esc(marketName(r.market)) : ""}`;
 
     // Продажа — из этой строки (покупки): при удалении продажи штуки вернутся сюда же.
@@ -1287,7 +1285,7 @@ const SF = (() => {
               // Прибыль в валюте — только когда куплено и продано в одной валюте внутри одного контура.
               const same = isExternal(r.market) === isExternal(ctx.el("market").value) && saleCurrency() === r.buy_currency;
               return (same && price() != null && qty()
-                ? `<br>Прибыль: <b class="${price() >= r.avg_price ? "up" : "down"}">${money((price() - r.avg_price) * qty(), saleCurrency())}</b> <span class="muted">(цена покупки ${money(r.avg_price, r.buy_currency, true)})</span>` : "")
+                ? `<br>Прибыль: <b class="${price() >= r.avg_price ? "up" : "down"}">${money((price() - r.avg_price) * qty(), saleCurrency())}</b> <span class="muted">(цена покупки ${money(r.avg_price, r.buy_currency)})</span>` : "")
                 + (warn ? `<br><span class="warn">⚠ ${esc(warn)}</span>` : "");
             },
           });
@@ -1352,7 +1350,7 @@ const SF = (() => {
         submit: "Удалить и вернуть в портфолио",
         layout: [{ name: "_note", type: "static", label: "", required: false, html: `<div class="info">
           <p><b>В портфолио вернётся:</b> ${num(r.quantity, 0)} шт. <b>${esc(r.item)}</b>
-          в строку покупки от ${date(r.first_buy_date)} по ${money(r.avg_price, r.currency, true)} на аккаунте <b>${esc(r.account)}</b>.</p>
+          в строку покупки от ${date(r.first_buy_date)} по ${money(r.avg_price, r.currency)} на аккаунте <b>${esc(r.account)}</b>.</p>
           <p>Продажа от ${date(r.sale_date)} по ${money(r.sale_price, r.currency)} будет удалена, прибыль по ней
           (${r.profit > 0 ? "+" : ""}${money(r.profit, r.currency)}) исчезнет из статистики.<br>
           <span class="muted small">Продажа удаляется насовсем — вернуть её можно, только внеся заново.</span></p></div>` }],

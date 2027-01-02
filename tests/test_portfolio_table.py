@@ -87,3 +87,31 @@ assert(code.includes("portfolioComment(r.comment, !collapse.checked)"));
 assert(code.includes("td.innerHTML = portfolioComment(r.comment)"));
 """
     subprocess.run([node, "-e", script, str(JS)], check=True)
+
+
+def test_money_display_rounds_to_two_decimal_places():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is needed to exercise the money formatter")
+    script = r"""
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const code = fs.readFileSync(process.argv[1], "utf8");
+const start = code.indexOf("  const num = ");
+const end = code.indexOf("  // Плитки сводки", start);
+assert(start >= 0 && end > start);
+const sandbox = {SIGN: {RUB: "₽", CNY: "¥"}};
+vm.runInNewContext(code.slice(start, end) + "\nglobalThis.formatMoney = money;", sandbox);
+const money = sandbox.formatMoney;
+assert.equal(money(0.6667, "USD"), "$0,67");
+assert.equal(money(0.6, "USD"), "$0,60");
+assert.equal(money(0.004, "USD"), "$0,00");
+assert.equal(money(0.665, "USD"), "$0,67");
+assert.equal(money(12.3456, "USD"), "$12,35");
+assert.equal(money(-0.6667, "USD"), "−$0,67");
+assert.equal(money(0.6667, "RUB"), "0,67 ₽");
+assert.equal(money(0, "CNY"), "0,00 ¥");
+assert.equal(money(null, "USD"), "—");
+"""
+    subprocess.run([node, "-e", script, str(JS)], check=True)

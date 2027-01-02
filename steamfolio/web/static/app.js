@@ -936,6 +936,8 @@ const SF = (() => {
       { id: "first", title: "Дата покупки", key: "first_buy_date", filter: "date", text: (r) => date(r.first_buy_date), html: (r) => date(r.first_buy_date) },
       { id: "sale_date", title: "Дата продажи", key: "sale_date", filter: "date", text: (r) => date(r.sale_date), html: (r) => date(r.sale_date),
         bind: (td, r) => bindSaleEdit(td, r, "date") },
+      { id: "buy_market", title: "Маркет покупки", key: "buy_market", cls: "center", filter: "list", options: marketNames,
+        values: (r) => [marketName(r.buy_market)], text: (r) => marketName(r.buy_market), html: (r) => marketBadge(r.buy_market) },
       { id: "sale_market", title: "Маркет продажи", key: "sale_market", cls: "center", filter: "list", options: marketNames,
         values: (r) => [marketName(r.sale_market)], text: (r) => marketName(r.sale_market), html: (r) => marketBadge(r.sale_market),
         bind: (td, r) => bindMarketEdit(td, r, "sale") },
@@ -951,8 +953,6 @@ const SF = (() => {
         html: (r) => comparable(r) ? `<span title="За ${num(r.days, 0)} дн. владения">${pct(r.annual_pct)}</span>` : DASH },
       { id: "account", title: "Аккаунт", key: "account", filter: "list", options: accountNames, values: (r) => [r.account],
         html: (r) => esc(r.account) },
-      { id: "buy_market", title: "Маркет покупки", key: "buy_market", cls: "center", filter: "list", options: marketNames,
-        values: (r) => [marketName(r.buy_market)], text: (r) => marketName(r.buy_market), html: (r) => marketBadge(r.buy_market) },
       { id: "comment", title: "Комментарий", key: "comment", cls: "comment", filter: true,
         html: (r) => portfolioComment(r.comment),
         bind: (td, r) => bindComment(td, r, r.op_id) },  // комментарий продажи
